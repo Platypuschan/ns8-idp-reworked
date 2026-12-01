@@ -13,4 +13,4 @@ LABEL org.opencontainers.image.source="https://github.com/Platypuschan/ns8-idp-r
       org.nethserver.tcp-ports-demand="1" \
       org.nethserver.rootfull="0" \
       org.nethserver.min-core="3.23.2" \
-      org.nethserver.images="${KEYCLOAK_IMAGE} docker.io/library/postgres:18.6-trixie"
+      org.nethserver.images="${KEYCLOAK_IMAGE} docker.io/library/postgres:18.7-trixie"
