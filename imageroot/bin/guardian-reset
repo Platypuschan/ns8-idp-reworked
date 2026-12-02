@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Restore/clone reset: never reuse another source's credential or old events."""
+from pathlib import Path
+import subprocess
+import sys
+import idpguardian
+try:
+    subprocess.run(['systemctl','--user','stop','guardian-deliver.timer','guardian-deliver.service','keycloak.service'],check=True,capture_output=True)
+    subprocess.run(['systemctl','--user','disable','guardian-deliver.timer'],check=True,capture_output=True)
+    # Same host UID/network, mapped access to the producer's UID1000 files.
+    subprocess.run(['podman','unshare','python3','-c','import idpguardian;idpguardian.reset_storage()'],check=True,capture_output=True)
+    idpguardian.prepare()
+except Exception as error:
+    print('Guardian reset failed: '+type(error).__name__,file=sys.stderr)
+    raise SystemExit(1)

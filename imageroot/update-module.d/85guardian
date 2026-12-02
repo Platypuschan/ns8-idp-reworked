@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+exec 1>&2
+runagent guardian-prepare
+if python3 -c 'import json;raise SystemExit(not json.load(open("guardian/config.json")).get("enabled",False))' 2>/dev/null; then
+ systemctl --user enable --now guardian-deliver.timer
+else
+ systemctl --user disable --now guardian-deliver.timer
+fi

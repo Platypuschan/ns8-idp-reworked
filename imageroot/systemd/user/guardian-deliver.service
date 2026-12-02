@@ -1,0 +1,10 @@
+[Unit]
+Description=IdP Guardian private auth event delivery (host network)
+After=keycloak.service
+[Service]
+Type=oneshot
+WorkingDirectory=%E/state
+EnvironmentFile=%E/state/environment
+UMask=0077
+ExecStart=runagent guardian-deliver
+TimeoutStartSec=660

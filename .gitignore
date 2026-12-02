@@ -113,3 +113,5 @@ __pycache__/
 **/target/
 tests/outputs/
 .venv/
+.guardian-m2/
+.guardian-test-logs/

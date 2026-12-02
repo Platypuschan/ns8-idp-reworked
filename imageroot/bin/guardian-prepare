@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+import idpguardian
+import sys
+try:idpguardian.prepare()
+except Exception as error:
+    print('Guardian preparation failed: '+type(error).__name__,file=sys.stderr)
+    raise SystemExit(1)

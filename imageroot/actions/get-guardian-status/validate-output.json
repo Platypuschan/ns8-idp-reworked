@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "enabled",
+    "state",
+    "outbox_limit",
+    "spool_limit",
+    "end_to_end_verified"
+  ],
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "state": {
+      "enum": [
+        "disabled",
+        "configured_unverified"
+      ]
+    },
+    "outbox_limit": {
+      "const": 10000
+    },
+    "spool_limit": {
+      "const": 10000
+    },
+    "end_to_end_verified": {
+      "const": false
+    }
+  }
+}

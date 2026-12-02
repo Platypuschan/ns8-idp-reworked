@@ -1,0 +1,205 @@
+"""Optional Guardian integration. Credentials are write-only source tokens.
+
+This module deliberately has no eager NS8 imports, and never logs payloads.
+"""
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+from urllib.parse import quote, urlsplit
+
+LIMIT = 10000
+LISTENER = 'ns8-guardian'
+
+
+def atomic(path, content):
+    path = Path(path)
+    fd, temporary = tempfile.mkstemp(prefix='.guardian-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            stream.write(content); stream.flush(); os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try: os.fsync(directory)
+        finally: os.close(directory)
+    finally:
+        if os.path.exists(temporary): os.unlink(temporary)
+
+
+def private_directory(path, owner=None):
+    path = Path(path)
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077 or info.st_uid != (os.getuid() if owner is None else owner):
+        raise ValueError('private directory required')
+    return path
+
+
+def validate(data):
+    if not isinstance(data, dict) or type(data.get('enabled')) is not bool:
+        raise ValueError('enabled boolean required')
+    if set(data) - {'enabled', 'endpoint', 'token', 'trusted_proxy_addresses'}:
+        raise ValueError('unknown configuration key')
+    if not data['enabled']:
+        if set(data) != {'enabled'}: raise ValueError('disabled configuration must contain only enabled')
+        return {'enabled': False}
+    endpoint = data.get('endpoint')
+    if not isinstance(endpoint, str) or any(c.isspace() or ord(c) < 32 for c in endpoint):
+        raise ValueError('literal loopback endpoint required')
+    url = urlsplit(endpoint)
+    try: address = ipaddress.ip_address(url.hostname or '')
+    except ValueError: raise ValueError('literal loopback endpoint required') from None
+    if (url.scheme not in ('http', 'https') or not address.is_loopback or '%' in (url.hostname or '')
+            or url.username or url.password or url.path != '/v1/events' or '?' in endpoint or '#' in endpoint
+            or not url.port or not 1 <= url.port <= 65535):
+        raise ValueError('literal loopback endpoint required')
+    token = data.get('token')
+    if not isinstance(token, str) or not re.fullmatch(r'[!-~]{1,4096}', token):
+        raise ValueError('source token required')
+    proxies = data.get('trusted_proxy_addresses')
+    if not isinstance(proxies, list) or not 1 <= len(proxies) <= 16:
+        raise ValueError('explicit trusted proxy addresses required')
+    for proxy in proxies:
+        if not isinstance(proxy, str): raise ValueError('literal trusted proxy required')
+        network = ipaddress.ip_network(proxy, strict=True)
+        if network.prefixlen == 0 or network.is_multicast or network.is_unspecified:
+            raise ValueError('unbounded trusted proxy forbidden')
+    return {key: data[key] for key in ('enabled', 'endpoint', 'trusted_proxy_addresses')}
+
+
+def config(state=Path('.')):
+    try:
+        with open(Path(state)/'guardian/config.json') as stream: return json.load(stream)
+    except FileNotFoundError: return {'enabled': False}
+
+
+def save_config(state, data):
+    clean = validate(data)
+    directory = private_directory(Path(state)/'guardian')
+    # Disable the producer before credential rotation/projection; no mixed epoch.
+    atomic(directory/'config.json', json.dumps({'enabled':False}))
+    if clean['enabled']: atomic(directory/'token', data['token'])
+    else: (directory/'token').unlink(missing_ok=True)
+    atomic(directory/'runtime.env', ('KC_PROXY_TRUSTED_ADDRESSES='+','.join(clean['trusted_proxy_addresses'])+'\n') if clean['enabled'] else '')
+    atomic(directory/'config.json', json.dumps(clean))
+
+
+def status(state=Path('.')):
+    enabled = config(state).get('enabled') is True
+    return {'enabled': enabled, 'state': 'configured_unverified' if enabled else 'disabled',
+            'outbox_limit': LIMIT, 'spool_limit': LIMIT, 'end_to_end_verified': False}
+
+
+def reconcile_configured(kc, realm, state=Path('.')):
+    if (Path(state)/'guardian/config.json').is_file():
+        reconcile(kc, realm, config(state).get('enabled') is True)
+
+
+def reconcile(kc, realm, enabled):
+    path = '/' + quote(realm, safe='') + '/events/config'
+    current = kc.get(path)
+    listeners = current.get('eventsListeners', [])
+    desired = [item for item in listeners if item != LISTENER]
+    if enabled: desired.append(LISTENER)
+    if desired != listeners:
+        kc.put(path, {'eventsListeners':desired})
+
+
+def import_outbox(directory, spool, owner=1000, batch=100):
+    """Import immutable private files, then unlink only after SQLite FULL commit.
+
+    Invalid files remain bounded in-place for operator inspection, never leaked
+    into logs. Java temporary/crash leftovers also consume the producer budget.
+    Caller runs via podman unshare (same host UID/network, mapped file access).
+    """
+    import fcntl
+    import itertools
+    import uuid
+    directory = private_directory(directory, owner=owner)
+    dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    imported = invalid = 0
+    try:
+        lock = os.open('.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dfd)
+        try:
+            info = os.fstat(lock)
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077: raise ValueError('unsafe outbox lock')
+            if info.st_uid != owner: os.fchown(lock, owner, owner)
+            fcntl.lockf(lock, fcntl.LOCK_EX)
+            with os.scandir(dfd) as entries:
+                for entry in itertools.islice(entries, LIMIT+2):
+                    if imported >= batch: break
+                    name = entry.name
+                    if not name.endswith('.json'): continue
+                    fd = None
+                    try:
+                        if str(uuid.UUID(name[:-5]))+'.json' != name: raise ValueError('invalid filename')
+                        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+                        before = os.fstat(fd)
+                        if (not stat.S_ISREG(before.st_mode) or before.st_uid != owner or before.st_mode & 0o077
+                                or before.st_nlink != 1 or not 1 <= before.st_size <= 1024):
+                            raise ValueError('unsafe event file')
+                        raw = os.read(fd, 1025)
+                        def unique(pairs):
+                            result = {}
+                            for key,value in pairs:
+                                if key in result: raise ValueError('duplicate JSON field')
+                                result[key]=value
+                            return result
+                        event = json.loads(raw, object_pairs_hook=unique)
+                        if not isinstance(event,dict) or event.get('id')+'.json' != name: raise ValueError('immutable filename required')
+                        after = os.fstat(fd)
+                        linked = os.stat(name,dir_fd=dfd,follow_symlinks=False)
+                        signature=lambda s:(s.st_ino,s.st_dev,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+                        if signature(before)!=signature(after) or signature(before)!=signature(linked): raise ValueError('event changed')
+                        spool.enqueue_event(event)  # real durable commit, preserves ID and time
+                        os.unlink(name, dir_fd=dfd); os.fsync(dfd); imported += 1
+                    except OverflowError: break
+                    except (ValueError,TypeError,OSError): invalid += 1
+                    finally:
+                        if fd is not None: os.close(fd)
+        finally: os.close(lock)
+    finally: os.close(dfd)
+    return {'imported':imported,'invalid':invalid}
+
+
+def reset_storage(state=Path('.'), outbox_owner=1000):
+    """Only on restore/clone, while producer and sender are stopped."""
+    state=Path(state)
+    save_config(state, {'enabled':False})
+    for name in ('events.db','events.db-wal','events.db-shm'):
+        (state/'guardian'/name).unlink(missing_ok=True)
+    outbox=state/'guardian-outbox'
+    if outbox.exists():
+        private_directory(outbox,owner=outbox_owner)
+        # Never follow links or recursively traverse unexpected attacker directories.
+        with os.scandir(outbox) as entries:
+            for entry in entries: os.unlink(entry.path)
+        fd=os.open(outbox,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+
+
+def prepare(state=Path('.')):
+    """Run as module UID before container start. Outbox owner uses podman mapping."""
+    import subprocess
+    state = Path(state).resolve()
+    directory = private_directory(state/'guardian')
+    current = config(state)
+    atomic(directory/'runtime.env', ('KC_PROXY_TRUSTED_ADDRESSES='+','.join(current['trusted_proxy_addresses'])+'\n') if current.get('enabled') else '')
+    # Python code is constant, no shell interpolation. No secrets passed to subprocess.
+    script = '''import os,stat,sys
+from pathlib import Path
+p=Path(sys.argv[1]);p.mkdir(mode=0o700,exist_ok=True)
+s=p.lstat()
+if not stat.S_ISDIR(s.st_mode) or s.st_mode & 0o077 or s.st_uid not in (0,1000): raise ValueError('unsafe outbox')
+os.chown(p,1000,1000)
+m=p/'enabled'
+if sys.argv[2]=='1':
+ fd=os.open(m,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600);os.fsync(fd);os.close(fd);os.chown(m,1000,1000)
+else:m.unlink(missing_ok=True)
+fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW);os.fsync(fd);os.close(fd)
+'''
+    subprocess.run(['podman','unshare','python3','-c',script,str(state/'guardian-outbox'), '1' if current.get('enabled') else '0'],check=True,capture_output=True)

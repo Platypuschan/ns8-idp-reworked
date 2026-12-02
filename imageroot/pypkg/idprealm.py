@@ -205,6 +205,8 @@ def ensure_realm(kc, domain):
         kc.renew_token()
         ensure_ldap_uuid_scope(kc, domain)
     ensure_federation(kc, domain)
+    import idpguardian
+    idpguardian.reconcile_configured(kc, domain)
 
 def ensure_federation(kc, domain):
     """Create or update the LDAP federation of the realm, from the
