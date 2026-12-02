@@ -40,7 +40,7 @@ buildah build --force-rm --layers --jobs=0 \
 images+=("${repobase}/idp-reworked-keycloak")
 
 # Add imageroot directory to the container image
-buildah add "${container}" imageroot /imageroot
+buildah add --exclude='**/__pycache__' --exclude='**/*.pyc' "${container}" imageroot /imageroot
 buildah add "${container}" ui/dist /ui
 # Setup the entrypoint, ask to reserve one TCP port with the label and set a rootless container
 buildah config --entrypoint=/ \

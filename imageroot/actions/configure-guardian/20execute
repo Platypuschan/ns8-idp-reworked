@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+import json
+from pathlib import Path
+import subprocess
+import sys
+import idpguardian
+import idprealm
+import kcadmin
+
+try:
+    request=json.load(sys.stdin)
+    idpguardian.validate(request)
+    idprealm.require_keycloak()
+    with idprealm.realms_lock():
+        # Stop any in-flight sender before rotating its credential/configuration.
+        subprocess.run(['systemctl','--user','stop','guardian-deliver.timer','guardian-deliver.service'],check=True,capture_output=True)
+        idpguardian.save_config(Path('.'),request)
+        idpguardian.prepare()
+        kc=kcadmin.agent_client()
+        for realm in kcadmin.managed_realms(kc):idpguardian.reconcile(kc,realm,request['enabled'])
+    # Restart outside the realm lock: ExecStartPost takes that same lock.
+    subprocess.run(['systemctl','--user','restart','keycloak.service'],check=True,capture_output=True)
+    if request['enabled']:
+        subprocess.run(['systemctl','--user','enable','--now','guardian-deliver.timer'],check=True,capture_output=True)
+    else:
+        subprocess.run(['systemctl','--user','disable','guardian-deliver.timer'],check=True,capture_output=True)
+    json.dump(idpguardian.status(),sys.stdout)
+except Exception as error:
+    # Do not echo request values, KC responses, URLs or token-bearing exception text.
+    print('Guardian configuration failed: '+type(error).__name__,file=sys.stderr)
+    raise SystemExit(1)

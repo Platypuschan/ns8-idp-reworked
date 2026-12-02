@@ -1,0 +1,8 @@
+.git
+.guardian-m2
+.guardian-test-logs
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/target
+tests/outputs

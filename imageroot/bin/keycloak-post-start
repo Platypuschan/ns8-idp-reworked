@@ -26,6 +26,7 @@ import agent.ldapproxy
 import idpaccess
 import idpcert
 import idplegacy
+import idpguardian
 import idprealm
 import kcadmin
 
@@ -64,6 +65,7 @@ with idprealm.realms_lock():
     kc = kcadmin.agent_client()
     certificate_realms = []
     for realm in kcadmin.managed_realms(kc):
+        idpguardian.reconcile_configured(kc, realm)
         if realm in user_domains:
             try:
                 # Realms of earlier versions may still have federated IdPs

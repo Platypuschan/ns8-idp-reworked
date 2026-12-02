@@ -21,6 +21,7 @@ Restart=always
 # for the model bootstrap (wait_ready, 300s) and its reconciliation
 TimeoutStartSec=600
 ExecStartPre=/bin/rm -f %t/keycloak.ctr-id
+ExecStartPre=runagent guardian-prepare
 # The unit is active when the health check reports Keycloak as ready.
 # The probe script of the image waits until Keycloak is ready in the
 # startup check, so Podman runs it once per start. After 3 consecutive
@@ -40,6 +41,8 @@ ExecStart=/usr/bin/podman run \
     --replace --name=%N \
     --env-file=%E/etc/keycloak.env \
     --env-file=./passwords.env \
+    --env-file=./guardian/runtime.env \
+    --volume=./guardian-outbox:/opt/keycloak/guardian-outbox:Z \
     --env=KC_SPI_THEME__WELCOME_THEME=${IDP_WELCOME_THEME} \
     ${IDP_REWORKED_KEYCLOAK_IMAGE} \
         start --optimized \

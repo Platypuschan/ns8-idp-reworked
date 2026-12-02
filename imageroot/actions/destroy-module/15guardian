@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+systemctl --user stop guardian-deliver.timer guardian-deliver.service
+systemctl --user disable guardian-deliver.timer

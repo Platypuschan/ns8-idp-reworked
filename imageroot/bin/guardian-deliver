@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""One host-network bounded batch, via rootless Podman file-ID mapping only."""
+import os
+from pathlib import Path
+import sys
+import json
+import idpguardian
+from guardian_report_auth import Spool, read_token
+if '--mapped' not in sys.argv:
+    os.execvp('podman',['podman','unshare',sys.executable,str(Path(__file__).resolve()),'--mapped'])
+try:
+    current=idpguardian.config()
+    if not current.get('enabled'):raise SystemExit(0)
+    spool=Spool('guardian/events.db',limit=idpguardian.LIMIT)
+    # Flush first: a full persistent spool must be able to make room for import.
+    token=read_token('guardian/token')
+    sent=spool.flush(current['endpoint'],token,limit=100)
+    result=idpguardian.import_outbox(Path('guardian-outbox'),spool)
+    sent+=spool.flush(current['endpoint'],token,limit=100)
+    print(json.dumps(dict(result,sent=sent,quarantined=spool.quarantine_count(),has_pending=bool(spool.pending(1)))))
+except Exception as error:
+    print('Guardian delivery failed: '+type(error).__name__,file=sys.stderr)
+    raise SystemExit(1)
