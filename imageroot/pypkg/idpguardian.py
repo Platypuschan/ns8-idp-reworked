@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import tempfile
 from urllib.parse import quote, urlsplit
 
@@ -38,7 +39,34 @@ def private_directory(path, owner=None):
     return path
 
 
-def validate(data):
+def local_addresses(run=subprocess.run):
+    """Loopback plus this node's own global addresses (host /32 or /128).
+
+    Behind Traefik, Keycloak sees the proxy's connection from one of the node's
+    own addresses (on a public node that is its public address, via hairpin).
+    Without trusting those, the node's own address becomes the 'client' and
+    Guardian would ban the node itself. Only local addresses: never a network.
+    """
+    found = ['127.0.0.1/32']
+    try:
+        out = run(['ip', '-j', 'addr', 'show'], capture_output=True, text=True, timeout=10, check=True).stdout
+        for link in json.loads(out):
+            for info in link.get('addr_info', []):
+                try:
+                    address = ipaddress.ip_address(info.get('local', ''))
+                except ValueError:
+                    continue
+                if address.is_loopback or address.is_link_local or address.is_multicast or address.is_unspecified:
+                    continue
+                item = '%s/%d' % (address, address.max_prefixlen)
+                if item not in found:
+                    found.append(item)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return found[:16]
+
+
+def validate(data, local=local_addresses):
     if not isinstance(data, dict) or type(data.get('enabled')) is not bool:
         raise ValueError('enabled boolean required')
     if set(data) - {'enabled', 'endpoint', 'token', 'trusted_proxy_addresses'}:
@@ -60,8 +88,12 @@ def validate(data):
     if not isinstance(token, str) or not re.fullmatch(r'[!-~]{1,4096}', token):
         raise ValueError('source token required')
     proxies = data.get('trusted_proxy_addresses')
+    if proxies is None:
+        # Default: the node's own addresses (where the local Traefik connects from).
+        proxies = local()
+        data = dict(data, trusted_proxy_addresses=proxies)
     if not isinstance(proxies, list) or not 1 <= len(proxies) <= 16:
-        raise ValueError('explicit trusted proxy addresses required')
+        raise ValueError('trusted proxy addresses must be 1-16 entries')
     for proxy in proxies:
         if not isinstance(proxy, str): raise ValueError('literal trusted proxy required')
         network = ipaddress.ip_network(proxy, strict=True)
