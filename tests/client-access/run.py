@@ -2,6 +2,7 @@
 """Disposable Samba AD + ns8-idp OIDC client access protocol tests.
 Requires Podman. Only loopback ports are published; no production resources.
 """
+import time
 import base64
 import hashlib
 import importlib.util
@@ -165,7 +166,7 @@ class LoginTests(unittest.TestCase):
             'searchScope':'2', 'usernameLDAPAttribute':'sAMAccountName', 'rdnLDAPAttribute':'cn',
             'uuidLDAPAttribute':'objectGUID', 'userObjectClasses':'person, organizationalPerson, user',
             'customUserSearchFilter':'(&(objectCategory=person)(!(sAMAccountName=Administrator)))',
-            'pagination':'true', 'cachePolicy':'DEFAULT', 'connectionTimeout':'3000', 'readTimeout':'3000'
+            'pagination':'true', 'cachePolicy':'MAX_LIFESPAN', 'maxLifespan':'60000', 'connectionTimeout':'3000', 'readTimeout':'3000'
         }.items()}
         cls.kc.post('/ad.test/components', {'name':'ns8-ldap','providerId':'ldap',
             'providerType':'org.keycloak.storage.UserStorageProvider','parentId':rid,'config':conf})
@@ -244,12 +245,12 @@ class LoginTests(unittest.TestCase):
 
     def test_01_allowed_and_denied(self):
         self.assertTrue(self.policy['enforced'], self.policy)
-        # No private flow, no realm flow change, no cache change
+        # No private flow, no realm flow change
         client=self.kc.find_client('ad.test','vaultwarden1')
         self.assertFalse(any((client.get('authenticationFlowBindingOverrides') or {}).values()))
         self.assertEqual(self.kc.get('/ad.test')['browserFlow'],'browser')
         comp=self.kc.get('/ad.test/components/'+self.component['id'])
-        self.assertEqual(comp['config']['cachePolicy'],['DEFAULT'])
+        self.assertEqual(comp['config']['cachePolicy'],['MAX_LIFESPAN'])
         for username,expected in [('allowed',True),('denied',False)]:
             with self.subTest(username=username):
                 _,r,target,_=self.auth(username)
@@ -371,7 +372,7 @@ class LoginTests(unittest.TestCase):
         # The LDAP cache stays enabled: warm it with a login to another client,
         # then check that membership changes apply to the next login at once.
         comp=self.kc.get('/ad.test/components/'+self.component['id'])
-        self.assertEqual(comp['config']['cachePolicy'],['DEFAULT'])
+        self.assertEqual(comp['config']['cachePolicy'],['MAX_LIFESPAN'])
         session,_,target,_=self.auth('allowed',client='other1')
         self.assertIn('code=',target or '')
         cmd('podman','exec',self.samba,'samba-tool','group','removemembers','services_vaultwarden','allowed')
@@ -392,6 +393,35 @@ class LoginTests(unittest.TestCase):
         _,r,target,_=self.auth('denied')
         self.assertIsNone(target)
 
+
+    def try_login(self, username, client='vaultwarden1'):
+        """The code redirect of a login, or None when the login form is shown again (login refused)."""
+        try:
+            return self.auth(username,client=client)[2]
+        except AssertionError:
+            return None
+
+    def test_17_unlocked_account_can_log_in_again(self):
+        # A disabled state must not stay in the user cache after the account is enabled again.
+        # Sequence seen on a real node: membership revoked and granted again, then the account
+        # is disabled (login refused) and enabled; the login must work again.
+        self.assertIn('code=',self.try_login('allowed') or '')
+        cmd('podman','exec',self.samba,'samba-tool','group','removemembers','services_vaultwarden','allowed')
+        self.try_login('allowed')
+        cmd('podman','exec',self.samba,'samba-tool','group','addmembers','services_vaultwarden','allowed')
+        self.assertIn('code=',self.try_login('allowed') or '')
+        cmd('podman','exec',self.samba,'samba-tool','user','disable','allowed')
+        try:
+            for _ in range(2):
+                self.assertIsNone(self.try_login('allowed'), 'a disabled account must not log in')
+        finally:
+            cmd('podman','exec',self.samba,'samba-tool','user','enable','allowed')
+        deadline=time.time()+120
+        while True:
+            target=self.try_login('allowed')
+            if target or time.time()>deadline: break
+            time.sleep(5)
+        self.assertIn('code=',target or '', 'the re-enabled account stays disabled in Keycloak')
 
     def test_12_access_token_lifespan_is_optional(self):
         kc=self.kc
