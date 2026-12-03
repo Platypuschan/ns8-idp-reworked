@@ -13,6 +13,16 @@ import tempfile
 from urllib.parse import quote, urlsplit
 
 LIMIT = 10000
+
+
+def outbox_directory():
+    """Producer outbox, owned by the Keycloak container's mapped UID (mode 0700).
+
+    It must live OUTSIDE the module's agent directory (~/.config): Core's
+    extract-image runs `chown -R` over that directory on every update, and
+    cannot read a directory owned by a subuid, so the update would abort.
+    """
+    return Path(os.environ.get('GUARDIAN_OUTBOX_DIR') or Path.home() / '.local/share/idp-guardian-outbox')
 LISTENER = 'ns8-guardian'
 
 
@@ -197,13 +207,13 @@ def import_outbox(directory, spool, owner=1000, batch=100):
     return {'imported':imported,'invalid':invalid}
 
 
-def reset_storage(state=Path('.'), outbox_owner=1000):
+def reset_storage(state=Path('.'), outbox_owner=1000, outbox=None):
     """Only on restore/clone, while producer and sender are stopped."""
     state=Path(state)
     save_config(state, {'enabled':False})
     for name in ('events.db','events.db-wal','events.db-shm'):
         (state/'guardian'/name).unlink(missing_ok=True)
-    outbox=state/'guardian-outbox'
+    outbox=Path(outbox) if outbox else outbox_directory()
     if outbox.exists():
         private_directory(outbox,owner=outbox_owner)
         # Never follow links or recursively traverse unexpected attacker directories.
@@ -214,17 +224,20 @@ def reset_storage(state=Path('.'), outbox_owner=1000):
         finally:os.close(fd)
 
 
-def prepare(state=Path('.')):
+def prepare(state=Path('.'), outbox=None):
     """Run as module UID before container start. Outbox owner uses podman mapping."""
     import subprocess
     state = Path(state).resolve()
+    outbox = Path(outbox) if outbox else outbox_directory()
     directory = private_directory(state/'guardian')
     current = config(state)
     atomic(directory/'runtime.env', ('KC_PROXY_TRUSTED_ADDRESSES='+','.join(current['trusted_proxy_addresses'])+'\n') if current.get('enabled') else '')
     # Python code is constant, no shell interpolation. No secrets passed to subprocess.
     script = '''import os,stat,sys
 from pathlib import Path
-p=Path(sys.argv[1]);p.mkdir(mode=0o700,exist_ok=True)
+p=Path(sys.argv[1]);old=Path(sys.argv[3])
+if old.is_dir() and not old.is_symlink() and not p.exists():os.rename(old,p)  # one-time move from the pre-0.1.4 location
+p.parent.mkdir(mode=0o700,parents=True,exist_ok=True);p.mkdir(mode=0o700,exist_ok=True)
 s=p.lstat()
 if not stat.S_ISDIR(s.st_mode) or s.st_mode & 0o077 or s.st_uid not in (0,1000): raise ValueError('unsafe outbox')
 os.chown(p,1000,1000)
@@ -234,4 +247,4 @@ if sys.argv[2]=='1':
 else:m.unlink(missing_ok=True)
 fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW);os.fsync(fd);os.close(fd)
 '''
-    subprocess.run(['podman','unshare','python3','-c',script,str(state/'guardian-outbox'), '1' if current.get('enabled') else '0'],check=True,capture_output=True)
+    subprocess.run(['podman','unshare','python3','-c',script,str(outbox), '1' if current.get('enabled') else '0', str(state/'guardian-outbox')],check=True,capture_output=True)
