@@ -27,7 +27,8 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 64
-      }
+      },
+      "description": "Addresses Keycloak trusts to supply the real client IP (X-Forwarded-For). Optional: defaults to this node's own addresses, which is where the local Traefik connects from. Set it explicitly only for other proxy topologies; a wrong value makes Guardian ban the proxy/node itself."
     }
   },
   "required": [
@@ -43,8 +44,7 @@
   "then": {
     "required": [
       "endpoint",
-      "token",
-      "trusted_proxy_addresses"
+      "token"
     ]
   },
   "else": {

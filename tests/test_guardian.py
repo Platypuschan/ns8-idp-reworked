@@ -25,6 +25,27 @@ class Guardian(unittest.TestCase):
             g.save_config(state, {'enabled':False})
             self.assertFalse(g.status(state)['enabled'])
             self.assertFalse((state/'guardian/token').exists())
+    def test_trusted_proxies_default_to_this_nodes_own_addresses(self):
+        g = self.module()
+        fake = json.dumps([
+            {'ifname': 'lo', 'addr_info': [{'local': '127.0.0.1'}, {'local': '::1'}]},
+            {'ifname': 'eth0', 'addr_info': [{'local': '202.61.243.42'}, {'local': '2001:db8::5'}, {'local': 'fe80::1'}]},
+            {'ifname': 'eth1', 'addr_info': [{'local': '10.5.0.4'}, {'local': '224.0.0.1'}, {'local': 'not-an-ip'}]},
+        ])
+        class Done:
+            stdout = fake
+        found = g.local_addresses(lambda *a, **k: Done())
+        self.assertEqual(found, ['127.0.0.1/32', '202.61.243.42/32', '2001:db8::5/128', '10.5.0.4/32'])
+        base = {'enabled': True, 'endpoint': 'http://127.0.0.1:18080/v1/events', 'token': 'fixture-source-token'}
+        clean = g.validate(base, local=lambda: found)
+        self.assertEqual(clean['trusted_proxy_addresses'], found)
+        explicit = g.validate(dict(base, trusted_proxy_addresses=['10.0.2.2/32']), local=lambda: self.fail('must not look up'))
+        self.assertEqual(explicit['trusted_proxy_addresses'], ['10.0.2.2/32'])
+        self.assertNotIn('token', clean)
+        failing = lambda *a, **k: (_ for _ in ()).throw(OSError('no ip'))
+        self.assertEqual(g.local_addresses(failing), ['127.0.0.1/32'])
+        schema = json.loads((ROOT / 'imageroot/actions/configure-guardian/validate-input.json').read_text())
+        self.assertNotIn('trusted_proxy_addresses', schema['then']['required'])
     def test_reject_remote_host_aliases_extra_keys_and_fake_bool(self):
         g = self.module()
         good = {'enabled':True, 'endpoint':'http://127.0.0.1:18080/v1/events', 'token':'fixture-source-token', 'trusted_proxy_addresses':['10.0.2.2/32']}
