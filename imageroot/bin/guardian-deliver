@@ -15,7 +15,7 @@ try:
     # Flush first: a full persistent spool must be able to make room for import.
     token=read_token('guardian/token')
     sent=spool.flush(current['endpoint'],token,limit=100)
-    result=idpguardian.import_outbox(Path('guardian-outbox'),spool)
+    result=idpguardian.import_outbox(idpguardian.outbox_directory(),spool)
     sent+=spool.flush(current['endpoint'],token,limit=100)
     print(json.dumps(dict(result,sent=sent,quarantined=spool.quarantine_count(),has_pending=bool(spool.pending(1)))))
 except Exception as error:

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('idpguardian', ROOT/'imageroot/pypkg/idpguardian.py')
 
@@ -106,10 +107,22 @@ class Guardian(unittest.TestCase):
             state=Path(tmp);(state/'guardian').mkdir(mode=0o700);(state/'guardian-outbox').mkdir(mode=0o700)
             for name in ['token','events.db','events.db-wal','events.db-shm']:(state/'guardian'/name).write_text('foreign-source')
             (state/'guardian-outbox'/'foreign.json').write_text('foreign-event')
-            g.reset_storage(state,outbox_owner=os.getuid())
+            g.reset_storage(state,outbox_owner=os.getuid(),outbox=state/'guardian-outbox')
             self.assertFalse(g.status(state)['enabled']);self.assertFalse((state/'guardian/token').exists())
             self.assertEqual(list((state/'guardian-outbox').iterdir()),[])
             self.assertFalse((state/'guardian/events.db').exists())
+    def test_outbox_lives_outside_the_agent_directory(self):
+        g=self.module()
+        import os
+        outbox=g.outbox_directory()
+        self.assertEqual(outbox,Path.home()/'.local/share/idp-guardian-outbox')
+        self.assertNotIn('.config',outbox.parts,'Core extract-image chowns ~/.config recursively and cannot read a subuid-owned dir')
+        service=(ROOT/'imageroot/systemd/user/keycloak.service').read_text()
+        self.assertIn('--volume=%h/.local/share/idp-guardian-outbox:/opt/keycloak/guardian-outbox:Z',service)
+        self.assertNotIn('--volume=./guardian-outbox',service)
+        self.assertIn('outbox_directory()',(ROOT/'imageroot/bin/guardian-deliver').read_text())
+        with patch.dict(os.environ,{'GUARDIAN_OUTBOX_DIR':'/x/y'}):
+            self.assertEqual(g.outbox_directory(),Path('/x/y'))
     def test_unconfigured_has_no_keycloak_side_effects(self):
         g=self.module()
         from unittest.mock import Mock
