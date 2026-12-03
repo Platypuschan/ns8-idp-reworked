@@ -101,6 +101,11 @@ def ldap_component_config(domain):
         "trustEmail": ["true"],
         "useTruststoreSpi": ["never"],
         "connectionPooling": ["true"],
+        # Keycloak keeps cached users forever by default: a disabled state seen while an
+        # account was locked then outlives the unlock. Bound the staleness to one minute.
+        # Group memberships are read live by the access policy (GroupAccess), not from here.
+        "cachePolicy": ["MAX_LIFESPAN"],
+        "maxLifespan": ["60000"],
     }
     if ldom["schema"] == "ad":
         config.update({
