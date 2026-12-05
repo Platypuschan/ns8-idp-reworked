@@ -45,7 +45,7 @@ class GuardianProtocol(unittest.TestCase):
         cls.state=Path(tempfile.mkdtemp(prefix='idp-guardian-'))
         cls.password='Aa1!'+secrets.token_urlsafe(24)
         cls.port=helpers.port();cls.url='http://127.0.0.1:'+str(cls.port)
-        idpguardian.prepare(cls.state)
+        idpguardian.prepare(cls.state,outbox=cls.state/'guardian-outbox')
         command('podman','pod','create','--name',cls.pod,'--network=pasta','-p',f'127.0.0.1:{cls.port}:8080')
         env=dict(os.environ,POSTGRES_PASSWORD=cls.password)
         command('podman','run','-d','--name',cls.db,'--pod',cls.pod,'--env','POSTGRES_PASSWORD','--env','POSTGRES_DB=keycloak','docker.io/library/postgres:18.6-trixie',env=env)
@@ -147,25 +147,61 @@ class GuardianProtocol(unittest.TestCase):
         finally:self.kc.put('/guardian.test/users/'+self.user['id'],{'requiredActions':[]})
         self.assertEqual(self.files(),before)
 
-    def test_04_real_otp_failure_is_not_password_failure(self):
-        otp_user='fixture-otp'
-        self.kc.post('/guardian.test/users',{'username':otp_user,'firstName':'Fixture','lastName':'OTP','email':'otp@example.test','emailVerified':True,'enabled':True,'credentials':[
+    def test_04_real_browser_totp_failure_is_reported_but_success_and_direct_grant_are_not(self):
+        self.assert_browser_totp_events('fixture-otp')
+
+    def assert_browser_totp_events(self, otp_user):
+        self.kc.post('/guardian.test/users',{'username':otp_user,'firstName':'Fixture','lastName':'OTP','email':otp_user+'@example.test','emailVerified':True,'enabled':True,'credentials':[
             {'type':'password','value':self.password,'temporary':False},
             {'type':'otp','secretData':json.dumps({'value':'JBSWY3DPEHPK3PXP'}),'credentialData':json.dumps({'subType':'totp','digits':6,'counter':0,'period':30,'algorithm':'HmacSHA1'})}]})
         user=self.kc.get('/guardian.test/users',params={'username':otp_user})[0]
         credentials=self.kc.get('/guardian.test/users/'+user['id']+'/credentials')
         self.assertIn('otp',[c['type'] for c in credentials])
+        self.enabled(True)
         before=self.files()
         session,response=self.login(otp_user,self.password)
         self.assertEqual(response.status_code,200)
         form=helpers.Form(response.text)
         otp_form=next((f for f in form.forms.values() if 'otp' in f['inputs']),None)
         self.assertIsNotNone(otp_form)
-        response=session.post(otp_form['action'],data={'otp':'invalid-otp'},allow_redirects=False,timeout=20)
+        self.assertEqual(self.files(),before) # challenge alone is not a failure
+        # KC's configured look-ahead window is authoritative. Exclude every
+        # counter that could be accepted during this bounded request, not a
+        # fixed six-digit value which could coincidentally be a valid TOTP.
+        import hashlib, hmac, struct
+        def totp(counter):
+            # Keycloak credential secretData stores the raw secret, not the
+            # base32-encoded presentation used in authenticator provisioning.
+            digest=hmac.new(b'JBSWY3DPEHPK3PXP',struct.pack('>Q',counter),hashlib.sha1).digest()
+            offset=digest[-1]&15
+            return f'{(struct.unpack(">I",digest[offset:offset+4])[0]&0x7fffffff)%1000000:06d}'
+        window=int(self.kc.get('/guardian.test').get('otpPolicyLookAheadWindow',1))
+        counter=int(time.time())//30
+        excluded={totp(c) for c in range(counter-window-2,counter+window+3)}
+        invalid=next(f'{n:06d}' for n in range(1000000) if f'{n:06d}' not in excluded)
+        before_logs=command('podman','logs',self.kcname)
+        previous_lines=set((before_logs.stdout+before_logs.stderr).splitlines())
+        response=session.post(otp_form['action'],data={'otp':invalid},allow_redirects=False,timeout=20)
         self.assertEqual(response.status_code,200)
-        self.assertEqual(self.files(),before)
-        response=requests.post(self.url+'/realms/guardian.test/protocol/openid-connect/token',data={'grant_type':'password','client_id':'fixture','username':otp_user,'password':self.password,'totp':'invalid-otp'},headers={'X-Forwarded-For':'198.51.100.61'},timeout=20)
-        self.assertEqual(response.status_code,400);self.assertEqual(self.files(),before)
+        logs=command('podman','logs',self.kcname)
+        new_lines='\n'.join(line for line in (logs.stdout+logs.stderr).splitlines() if line not in previous_lines)
+        self.assertRegex(new_lines,r'type="LOGIN_ERROR"[^\n]*error="invalid_user_credentials"')
+        after=self.files()
+        self.assertEqual(len(after),len(before)+1)
+        added=[event for event in after if event['id'] not in {e['id'] for e in before}]
+        self.assertEqual(len(added),1)
+        self.assertEqual(added[0]['source_ip'],'198.51.100.61')
+        # A fresh browser with the actual current TOTP must reach the code
+        # redirect without adding an event (positive authentication control).
+        session,response=self.login(otp_user,self.password)
+        form=helpers.Form(response.text)
+        otp_form=next(f for f in form.forms.values() if 'otp' in f['inputs'])
+        response=session.post(otp_form['action'],data={'otp':totp(int(time.time())//30)},allow_redirects=False,timeout=20)
+        self.assertEqual(response.status_code,302)
+        self.assertIn('code=',response.headers['Location'])
+        self.assertEqual(self.files(),after)
+        response=requests.post(self.url+'/realms/guardian.test/protocol/openid-connect/token',data={'grant_type':'password','client_id':'fixture','username':otp_user,'password':self.password,'totp':invalid},headers={'X-Forwarded-For':'198.51.100.61'},timeout=20)
+        self.assertEqual(response.status_code,400);self.assertEqual(self.files(),after)
 
     def test_05_token_endpoint_errors_are_not_password_events(self):
         before=self.files()
@@ -190,12 +226,25 @@ class GuardianProtocol(unittest.TestCase):
         hop=ipaddress.ip_address(self.hop)
         idpguardian.save_config(self.state,{'enabled':True,'endpoint':'http://127.0.0.1:%s/v1/events'%server.server_port,'token':'fixture-guardian-source-token','trusted_proxy_addresses':[self.hop+('/32' if hop.version==4 else '/128')]})
         try:
-            env=dict(os.environ,PYTHONPATH=str(ROOT/'imageroot/pypkg'))
+            env=dict(os.environ,PYTHONPATH=str(ROOT/'imageroot/pypkg'),GUARDIAN_OUTBOX_DIR=str(self.state/'guardian-outbox'))
             p=subprocess.run([sys.executable,str(ROOT/'imageroot/bin/guardian-deliver')],cwd=self.state,capture_output=True,text=True,env=env)
             self.assertEqual(p.returncode,0)
         finally:server.shutdown();thread.join();server.server_close()
         self.assertEqual(sorted(seen,key=lambda e:e['id']),sorted(before,key=lambda e:e['id']))
         self.assertEqual(self.files(),[])
+
+    def test_07_managed_production_password_and_totp_failures_are_reported(self):
+        spec=importlib.util.spec_from_file_location('managed_mfa_protocol',ROOT/'tests/mfa/run.py')
+        protocol=importlib.util.module_from_spec(spec);spec.loader.exec_module(protocol)
+        client=self.kc.find_client('guardian.test','fixture')
+        self.kc.put('/guardian.test/clients/'+client['id'],{'directAccessGrantsEnabled':False})
+        policy=protocol.install_managed_mfa(self.kc,'guardian.test')
+        self.assertTrue(policy['operational'])
+        self.enabled(True)
+        before=len(self.files())
+        self.login('fixture-user','wrong-managed-password')
+        self.assertEqual(len(self.files()),before+1,'managed password wrapper must report real credential failure')
+        self.assert_browser_totp_events('fixture-managed-otp')
 
 if __name__=='__main__':
     # Secret-bearing library assertion details are intentionally not printed.

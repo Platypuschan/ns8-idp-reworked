@@ -155,6 +155,9 @@ def revoke(kc, realm, fingerprint):
 def set_enabled(kc, realm, value, proof=None):
     base = '/' + path(realm)
     rep = kc.get(base)
+    import idpmfa
+    if value and idpmfa.active(rep):
+        raise CertificateError('central_mfa_active')
     if value:
         if not proof or not re.fullmatch('[a-f0-9]{64}', proof):
             raise CertificateError('invalid_proxy_secret')

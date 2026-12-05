@@ -1,0 +1,43 @@
+name: Central MFA acceptance
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      MFA_SLOW: '1'
+      IDP_RUNTIME_IMAGE: localhost/ns8-idp-central-mfa-ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install requests jsonschema cryptography pyyaml
+      - run: sudo apt-get update && sudo apt-get install -y podman passt
+      - name: Build the actual optimized production runtime
+        run: podman build -t localhost/ns8-idp-central-mfa-ci -f keycloak-providers/Containerfile keycloak-providers
+      - name: Native password and OTP Guardian classification
+        run: python3 tests/guardian/run.py
+      - name: Native managed MFA and achieved assurance
+        run: python3 tests/mfa/run.py
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Project-pinned immutable production UI build
+        working-directory: ui
+        run: sh build.sh
+      - name: Policy and destructive-reset UI regressions
+        working-directory: ui
+        run: node --test tests/*.test.cjs

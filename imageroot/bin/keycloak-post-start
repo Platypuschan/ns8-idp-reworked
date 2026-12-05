@@ -27,6 +27,8 @@ import idpaccess
 import idpcert
 import idplegacy
 import idpguardian
+import idpmfa
+from pathlib import Path
 import idprealm
 import kcadmin
 
@@ -64,7 +66,11 @@ with idprealm.realms_lock():
 
     kc = kcadmin.agent_client()
     certificate_realms = []
+    restore_pending = Path('mfa-restore-pending')
     for realm in kcadmin.managed_realms(kc):
+        if restore_pending.exists():
+            idpmfa.restore_epoch(kc, realm)
+        idpmfa.reconcile(kc, realm)
         idpguardian.reconcile_configured(kc, realm)
         if realm in user_domains:
             try:
@@ -93,6 +99,7 @@ with idprealm.realms_lock():
         if idpcert.enabled(kc.get('/' + idpcert.path(realm))):
             certificate_realms.append(realm)
 
+    restore_pending.unlink(missing_ok=True)
     if certificate_realms:
         from idp_routes import certificate_transport
         # Repair routes after restore/update and rebind a flow which a legacy

@@ -1,1 +1,2 @@
 org.nethserver.keycloak.access.ClientAccessActionFactory
+org.nethserver.keycloak.mfa.CompletionFactory

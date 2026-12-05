@@ -6,6 +6,22 @@ Stabile Version **0.1.0** (Keycloak 26.8.2); die Vorabversionen 0.1.0-rc.1 bis r
 
 Single sign-on for NethServer 8 applications, based on Keycloak
 
+## Central password + TOTP MFA (explicit opt-in)
+
+The development candidate adds owner-managed [central MFA](docs/MFA.md).
+Installing or updating does **not** enable it. A realm policy requires actual
+password plus TOTP authentication; only a server-proven, still-valid MFA session
+can be reused for SSO. Certificate-only, old browser sessions and arbitrary
+assurance claims cannot satisfy it. First enrollment requires a fresh sign-in
+before an application receives achieved assurance. Recovery is an explicit,
+identity-bound owner action, not a public MFA bypass.
+
+This policy affects all issuing clients in the selected realm. Test the
+application integrations and recovery before cutover. It does not impose an OTP
+on every application API token, Git operation or SSH key use, and does not erase
+already established application sessions. See the migration and restore limits
+in the linked document. No production policy is changed by this source update.
+
 ## Install
 
 Install the module (application) on cluster node 1:
