@@ -44,6 +44,8 @@ jobs:
           done
       - name: Native password and OTP Guardian classification
         run: python3 tests/guardian/run.py
+      - name: Build disposable Samba LDAP fixture (not the production runtime)
+        run: podman build -f tests/client-access/Samba.Containerfile -t localhost/ns8-vaultwarden-test-samba tests/client-access
       - name: Native managed MFA and achieved assurance
         run: python3 tests/mfa/run.py
   ui:

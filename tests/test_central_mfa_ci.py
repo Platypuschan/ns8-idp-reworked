@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -25,6 +26,69 @@ class CentralMfaCi(unittest.TestCase):
         self.assertNotIn('continue-on-error', text)
         self.assertNotIn('packages: write', text)
         self.assertNotIn('tests/client-access/Containerfile', text)
+
+    def run_samba_and_mfa_steps(self, build_status=0):
+        """Replay workflow order with an initially empty, simulated image store.
+
+        Only command dispatch/image availability are simulated, not LDAP or MFA.
+        The separate native suite must exercise the real built Samba fixture.
+        """
+        workflow = yaml.safe_load((ROOT / '.github/workflows/test-central-mfa.yml').read_text())
+        steps = [s for s in workflow['jobs']['protocol']['steps']
+                 if 'localhost/ns8-vaultwarden-test-samba' in s.get('run', '')
+                 or 'python3 tests/mfa/run.py' in s.get('run', '')]
+        expected = ['build', '-f', 'tests/client-access/Samba.Containerfile', '-t',
+                    'localhost/ns8-vaultwarden-test-samba', 'tests/client-access']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = '#!' + sys.executable + '\n' + '''import json, os, pathlib, sys
+root = pathlib.Path(__file__).parent
+if pathlib.Path(sys.argv[0]).name == 'podman':
+    with (root / 'calls.jsonl').open('a') as log:
+        log.write(json.dumps(sys.argv[1:]) + '\\n')
+    if sys.argv[1:] != json.loads(os.environ['EXPECTED_BUILD']):
+        sys.exit('wrong Samba recipe, tag or context')
+    status = int(os.environ['BUILD_STATUS'])
+    if not status:
+        (root / 'image').touch()
+    sys.exit(status)
+if sys.argv[1:] != ['tests/mfa/run.py']:
+    sys.exit('unexpected native command')
+(root / 'native-called').touch()
+if not (root / 'image').exists():
+    print('localhost/ns8-vaultwarden-test-samba absent on clean runner', file=sys.stderr)
+    sys.exit(125)
+'''
+            for name in ('podman', 'python3'):
+                (root / name).write_text(script)
+                (root / name).chmod(0o755)
+            env = dict(os.environ, PATH=directory + os.pathsep + os.environ['PATH'],
+                       EXPECTED_BUILD=json.dumps(expected), BUILD_STATUS=str(build_status))
+            result = subprocess.CompletedProcess([], 125, '', 'mandatory native MFA step missing')
+            for step in steps:
+                self.assertNotIn('if', step, 'fixture and native suite must be unconditional')
+                self.assertNotIn('continue-on-error', step)
+                result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', step['run']],
+                                        cwd=ROOT, env=env, text=True, capture_output=True, timeout=10)
+                if result.returncode:
+                    break
+            log = root / 'calls.jsonl'
+            calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+            return result, calls, (root / 'native-called').exists(), expected
+
+    def test_clean_runner_builds_exact_samba_fixture_before_native_mfa(self):
+        result, calls, native_called, expected = self.run_samba_and_mfa_steps()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls, [expected])
+        self.assertTrue(native_called, 'mandatory native MFA suite was not invoked')
+        self.assertTrue((ROOT / 'tests/client-access/Samba.Containerfile').is_file())
+        self.assertTrue((ROOT / 'tests/client-access/samba-entrypoint.sh').is_file())
+
+    def test_samba_fixture_build_failure_blocks_native_mfa(self):
+        result, calls, native_called, expected = self.run_samba_and_mfa_steps(build_status=42)
+        self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
+        self.assertEqual(calls, [expected])
+        self.assertFalse(native_called, 'MFA must not run with a failed/missing fixture build')
 
     def run_runtime_build(self, outcomes, tee_failure=False):
         """Execute the actual workflow shell, faking only Podman and cooldown.
