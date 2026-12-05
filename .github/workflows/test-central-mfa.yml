@@ -20,7 +20,28 @@ jobs:
       - run: pip install requests jsonschema cryptography pyyaml
       - run: sudo apt-get update && sudo apt-get install -y podman passt
       - name: Build the actual optimized production runtime
-        run: podman build -t localhost/ns8-idp-central-mfa-ci -f keycloak-providers/Containerfile keycloak-providers
+        shell: bash
+        run: |
+          # Hosted Maven Central throttling must not skip the exact runtime or
+          # native tests. Retry only the observed HTTP 429, with bounded cooldown.
+          # -U bypasses Maven's cached failed resolution on subsequent attempts;
+          # remove this build-only environment override from the final image.
+          for attempt in 1 2 3; do
+            if podman build --env MAVEN_ARGS=-U --unsetenv MAVEN_ARGS -t localhost/ns8-idp-central-mfa-ci -f keycloak-providers/Containerfile keycloak-providers 2>&1 | tee "$RUNNER_TEMP/central-mfa-build.log"; then
+              break
+            else
+              statuses=("${PIPESTATUS[@]}")
+              status=${statuses[0]}
+              # A logging failure is fatal too, even when Podman succeeded.
+              if [ "${statuses[1]}" -ne 0 ]; then
+                exit "${statuses[1]}"
+              fi
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'https://repo\.maven\.apache\.org/maven2.*HTTP Status: 429' "$RUNNER_TEMP/central-mfa-build.log"; then
+              exit "$status"
+            fi
+            sleep "$((attempt * 60))"
+          done
       - name: Native password and OTP Guardian classification
         run: python3 tests/guardian/run.py
       - name: Native managed MFA and achieved assurance
