@@ -7,7 +7,9 @@ leader="${1:?missing QEMU guest}"
 image="${2:?missing candidate image}"
 [[ "$leader" =~ ^[0-9.]+$ ]] || exit 64
 [[ "$image" == ghcr.io/platypuschan/idp-reworked:candidate-* ]] || exit 64
-ssh ns8 'bash -s' <<'GUEST'
+# The reusable workflow exports COREMODULES only on the runner. Forward the
+# pinned installer arguments explicitly; SSH does not inherit that environment.
+ssh ns8 "bash -s -- ${COREMODULES:?missing pinned bootstrap images}" <<'GUEST'
 set -Eeuo pipefail
 cd /root
 curl -fsSL --retry 3 -o install.sh https://raw.githubusercontent.com/NethServer/ns8-core/cc056a5378a68a3e48ca8e49a1c3643c5cae3ced/core/install.sh
@@ -26,7 +28,7 @@ assert s.count(old) == 2
 s = s.replace(old, 'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-9')
 p.write_text(s)
 PY
-bash install.sh ghcr.io/nethserver/core:3.23.2
+bash install.sh "$@"
 GUEST
 ssh ns8 "create-cluster ${leader}:55820 10.5.4.0/24 Nethesis,1234"
 # Use the same shared runner as the normal module job, pinned and verified.
