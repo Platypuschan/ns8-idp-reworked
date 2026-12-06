@@ -61,17 +61,27 @@ jobs:
     permissions:
       contents: read
       statuses: write
-    uses: NethServer/ns8-github-actions/.github/workflows/test-on-qemu.yml@v1
+    # Pin the inspected bootstrap/input contract as well as its shared runner.
+    uses: NethServer/ns8-github-actions/.github/workflows/test-on-qemu.yml@8dfd9adc28635acdc3439f7f55f65771925c4f8e
     with:
+      ci_actions_ref: 8dfd9adc28635acdc3439f7f55f65771925c4f8e
       distro: ${{ matrix.distro }}
       # CI-only signed official Rocky repositories while the NS mirror
       # advertises missing BaseOS metadata; no installed module OS changes.
       image_url: ${{ !matrix.bootstrap && needs.build.outputs.image || '' }}
       setup_cluster: ${{ !matrix.bootstrap }}
-      coremodules: ${{ matrix.bootstrap && format('ghcr.io/nethserver/core:3.23.2 {0}', needs.build.outputs.image) || '' }}
+      # Core 3.23.2 remains the supported release baseline. Pass explicit
+      # installer overrides before create-cluster, never today's catalog latest.
+      # Debian consumes install_args; the custom Rocky script consumes COREMODULES.
+      coremodules: &release_bootstrap >-
+        ghcr.io/nethserver/core:3.23.2
+        ghcr.io/nethserver/traefik:4.2.6
+        ghcr.io/nethserver/ldapproxy:1.4.0
+        ghcr.io/nethserver/loki:1.5.3
+        ghcr.io/nethserver/metrics:1.7.1
       repo_ref: ${{ github.sha }}
       version_tag: ${{ needs.build.outputs.candidate }}
-      install_args: ghcr.io/nethserver/core:3.23.2
+      install_args: *release_bootstrap
       script: ${{ matrix.bootstrap && 'tests/ns8/bootstrap-rocky.sh' || '' }}
       args: ${{ matrix.bootstrap && needs.build.outputs.image || '-v SCENARIO:install -v CERTIFICATE_TRANSPORT_TEST:True' }}
   publish:
