@@ -109,6 +109,14 @@ def remove_federated_idps(kc, realm, ldap_component_name, ensure_federation):
     federation: it runs before the service account is removed, because a
     writable federation binds as that account. Call it with the realms
     lock held."""
+    import idpmfa
+    if idpmfa.active(kc.get('/' + _path(realm))):
+        # Never bind stock/certificate/broker flows over a central policy.
+        if needs_cleanup(kc, realm, ldap_component_name):
+            kc.put('/' + _path(realm), {'enabled': False})
+            raise idpmfa.MFAError('central_mfa_active')
+        ensure_federation(kc, realm)
+        return
     if not needs_cleanup(kc, realm, ldap_component_name):
         ensure_federation(kc, realm)
         return

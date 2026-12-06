@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+import contextlib
+import json
+import sys
+import idpmfa
+import idprealm
+import kcadmin
+
+request = json.load(sys.stdin)
+try:
+    idprealm.require_keycloak()
+    with contextlib.nullcontext():
+        kc = kcadmin.agent_client()
+        idpmfa.require_managed(kc, request['domain'])
+        result = idpmfa.get_policy(kc, **request)
+    json.dump(result, sys.stdout)
+except idpmfa.MFAError as ex:
+    idprealm.fail_validation('domain', request.get('domain', ''), str(ex))

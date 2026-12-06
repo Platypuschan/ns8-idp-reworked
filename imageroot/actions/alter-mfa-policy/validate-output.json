@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "domain",
+    "mode",
+    "revision",
+    "epoch",
+    "operational",
+    "sso_behavior",
+    "sso_max_age_seconds",
+    "issues"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "off",
+        "password_totp"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epoch": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "operational": {
+      "type": "boolean"
+    },
+    "sso_behavior": {
+      "const": "proven_session"
+    },
+    "sso_max_age_seconds": {
+      "type": "integer",
+      "minimum": 300,
+      "maximum": 86400
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

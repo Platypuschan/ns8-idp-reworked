@@ -48,7 +48,7 @@ def action_worker(script, lockfile, pipe):
         return kc
     kcadmin.wait_ready=lambda:None
     kcadmin.agent_client=connect
-    kcadmin.managed_realms=lambda kc:['ad.test']
+    kcadmin.managed_realms=lambda kc, strict=False:['ad.test']
     sys.modules.update({'agent':agent,'agent.ldapproxy':ldap,'kcadmin':kcadmin})
     spec=importlib.util.spec_from_file_location('idprealm',ROOT/'imageroot/pypkg/idprealm.py')
     realm=importlib.util.module_from_spec(spec)

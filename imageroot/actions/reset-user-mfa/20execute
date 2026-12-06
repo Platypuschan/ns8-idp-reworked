@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+import contextlib
+import json
+import sys
+import idpmfa
+import idprealm
+import kcadmin
+
+request = json.load(sys.stdin)
+try:
+    idpmfa.require_owner()
+    idprealm.require_keycloak()
+    with idprealm.realms_lock():
+        kc = kcadmin.agent_client()
+        result = idpmfa.reset_user(kc, **request)
+    json.dump(result, sys.stdout)
+except idpmfa.MFAError as ex:
+    idprealm.fail_validation('domain', request.get('domain', ''), str(ex))

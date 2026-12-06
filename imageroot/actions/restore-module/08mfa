@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+# Durable marker precedes database restore and the first Keycloak start.
+from pathlib import Path
+Path('mfa-restore-pending').touch(mode=0o600)

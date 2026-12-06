@@ -1,0 +1,5 @@
+#!/bin/bash
+set -Eeuo pipefail
+exec 1>&2
+redis-exec SADD "${AGENT_ID}/roles/owner" get-mfa-policy alter-mfa-policy get-mfa-users reset-user-mfa
+redis-exec SADD "${AGENT_ID}/roles/reader" get-mfa-policy

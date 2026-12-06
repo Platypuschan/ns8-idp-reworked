@@ -54,6 +54,13 @@ pg_restore \
     --username="$POSTGRES_USER" \
     --dbname="$POSTGRES_DB" || restore_status=$?
 
+# Close restored central-MFA realms BEFORE Keycloak can serve traffic. The
+# post-start job rotates their epoch and revokes sessions before reopening them.
+if [[ "$restore_status" -eq 0 ]]; then
+    psql --set=ON_ERROR_STOP=1 --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+        --command="UPDATE realm SET enabled=false WHERE id IN (SELECT realm_id FROM realm_attribute WHERE name='ns8.mfa.mode' AND value <> 'off');" || restore_status=$?
+fi
+
 # The restore container is transient: stop the temporary server and return
 # the exact pg_restore status to the NS8 restore action.
 docker_temp_server_stop

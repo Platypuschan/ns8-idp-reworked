@@ -12,6 +12,7 @@ import sys
 import agent.ldapproxy
 from agent.ldapclient import Ldapclient, LdapclientEntryNotFound
 import idpaccess
+import idpmfa
 import idprealm
 import kcadmin
 
@@ -44,6 +45,7 @@ if client is None:
     idprealm.fail_validation("client_id", client_id, "client_not_found")
 
 state = idpaccess.access_state(kc, domain, client)
+state['mfa'] = idpmfa.client_metadata(kc, domain)
 state["enabled"] = client.get("enabled", True)
 attributes = client.get("attributes") or {}
 state["policy_consumer_bound"] = attributes.get("ns8.access_group_binding") == "consumer"

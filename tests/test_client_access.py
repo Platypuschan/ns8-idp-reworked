@@ -46,7 +46,8 @@ class ClientAccessTests(unittest.TestCase):
         realm.fail_validation = invalid
         realm.module_clients = Mock(return_value=[{'id':'a','clientId':'app1','enabled':False}, {'id':'b','clientId':'app2','enabled':True}])
         kcadmin = types.ModuleType('kcadmin')
-        kcadmin.agent_client = Mock(return_value=object())
+        kcadmin.agent_client = Mock(return_value=Mock(get=Mock(return_value={
+            'realm': 'ad.test', 'enabled': True, 'attributes': {}})))
         kcadmin.managed_realms = Mock(return_value=['ad.test'])
         access = types.ModuleType('idpaccess')
         access.access_state = Mock(return_value={'enforced':True,'group':'engineering','group_path':'/engineering','issues':[]})
@@ -75,6 +76,9 @@ class ClientAccessTests(unittest.TestCase):
         self.assertTrue(state['enforced'])
         self.assertFalse(state['enabled'])
         self.assertNotIn('live', state)
+        self.assertEqual(state['mfa']['mode'], 'off')
+        self.assertFalse(state['mfa']['operational'])
+        self.assertIsNone(state['mfa']['claim_value'])
 
     def test_module_cannot_select_another_client(self):
         with self.assertRaisesRegex(ValueError, 'client_id_not_allowed'):

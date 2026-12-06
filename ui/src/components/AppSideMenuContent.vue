@@ -36,6 +36,13 @@
         <span>{{ $t("access.title") }}</span>
       </cv-side-nav-link>
       <cv-side-nav-link
+        @click="goToAppPage(instanceName, 'mfa')"
+        :class="{ 'current-page': isLinkActive('mfa') }"
+      >
+        <template v-slot:nav-icon><UserMultiple20 /></template>
+        <span>{{ $t("mfa.title") }}</span>
+      </cv-side-nav-link>
+      <cv-side-nav-link
         @click="goToAppPage(instanceName, 'certificates')"
         :class="{ 'current-page': isLinkActive('certificates') }"
       >

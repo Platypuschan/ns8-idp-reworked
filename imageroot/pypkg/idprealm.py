@@ -210,6 +210,9 @@ def ensure_realm(kc, domain):
         kc.renew_token()
         ensure_ldap_uuid_scope(kc, domain)
     ensure_federation(kc, domain)
+    import idpmfa
+    if idpmfa.active(kc.get('/' + idpmfa.path(domain))):
+        idpmfa.reconcile(kc, domain)
     import idpguardian
     idpguardian.reconcile_configured(kc, domain)
 
@@ -379,6 +382,16 @@ def ensure_client(kc, realm, module_id, redirect_uris=(), post_logout_redirect_u
             })
         else:
             idpaccess._ensure_token_gate(kc, realm, current)
+    import idpmfa
+    if idpmfa.active(kc.get('/' + idpmfa.path(realm))):
+        gate = {'name': 'NS8 achieved MFA', 'protocol': 'openid-connect',
+            'protocolMapper': idpmfa.TOKEN_GATE, 'config': {}}
+        if current is None:
+            rep['protocolMappers'].append(gate)
+        else:
+            models = f"/{realm}/clients/{current['id']}/protocol-mappers/models"
+            if not any(m.get('protocolMapper') == idpmfa.TOKEN_GATE for m in kc.get(models)):
+                kc.post(models, gate)
     if current is None:
         print(f"Creating client {module_id} in realm {realm}", file=sys.stderr)
         rep["secret"] = secrets.token_urlsafe(32)

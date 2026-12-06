@@ -29,12 +29,13 @@ class CleanupAuthority(unittest.TestCase):
         realm.MODULE_ATTRIBUTE = 'ns8.module_id'
         realm.module_clients = lambda kc, name: [{'id': 'client', 'clientId': 'app1', 'attributes': {'ns8.module_id': 'app1'}}]
         kc = Mock()
+        kc.get.return_value = {'realm': 'ad.test', 'enabled': True, 'attributes': {}}
         admin = types.ModuleType('kcadmin')
         ready = False
         def wait_ready():
             nonlocal ready
             ready = True
-        def managed_realms(client):
+        def managed_realms(client, strict=False):
             if not ready:
                 raise RuntimeError('HTTP 503: Bootstrap in progress')
             return ['ad.test']
