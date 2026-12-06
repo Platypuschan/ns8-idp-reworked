@@ -127,8 +127,13 @@ Keycloak's first startup, preventing restored sessions from being served during
 the startup window. A durable restore marker makes post-start rotate each active
 realm's epoch and revision, revoke restored sessions and verify enforcement
 before reopening it. Failure retains the marker/closed state. Successful
-ordinary starts do not change epochs. The existing NS8 agent credentials and
-LDAP/SMTP reconciliation remain separate.
+ordinary starts do not change epochs. Restore completion additionally acquires
+the realm lock **after** configure has finished, then reads the marker, the full
+realm inventory and each policy. An unreadable inventory (including HTTP 403),
+a remaining marker or a non-operational active policy fails the restore action;
+it is not reported as an empty successful restore. This completion check does
+not consume the marker, repair policies or reopen realms. The existing NS8 agent
+credentials and LDAP/SMTP reconciliation remain separate.
 
 External identity brokers, non-OIDC clients, client-specific flow overrides,
 direct password grants, implicit flow, client service-account grants, device,
@@ -174,3 +179,42 @@ already exist. This invokes the production owner installer and returns its real
 epoch/policy. It creates no users and never substitutes a static `ns8_mfa` mapper.
 A combined RP fixture can publish the same actual IdP port inside/outside its
 owned pod so the browser and the RP backend use the identical loopback issuer.
+
+## Native NS8 backup/restore acceptance
+
+`tests/ns8/mfa_restore.py` is a **destructive, guest-root** acceptance runner for
+an explicitly owned IdP in an isolated Core 3.25.1 guest. Never run it on a live
+user instance. It uses real NS8 backup APIs, `module-backup`, Restic, PostgreSQL
+archives and `cluster/restore-module`: the source instance is removed, and each
+restore must return a new module ID with the original UUID.
+
+Use a separate private evidence directory for each run. Keep the original
+`--module` argument constant through phases `prepare`, `backup`, `restore`,
+`verify`, `reconcile`, `repeat`, `summary` and `cleanup`. Default mode requires an
+isolated image copy prepared with `stage-seams --target <copied-imageroot>`.
+Its read-only observers verify that active MFA realms are closed after database
+restore and during temporary initialization, and that session revocation and
+new-epoch readiness precede reopening. Never stage observers into the production
+source tree or ship the instrumented image.
+
+The explicit `--uninstrumented` companion requires every observer file to be
+absent. It performs the same functional checks without claiming visibility into
+internal startup ordering. The mode is persisted and cannot be switched halfway
+through a run. Both modes require actual old-code, online/offline refresh,
+userinfo and browser-cookie denial; an unchanged OTP credential; and a fresh
+password-plus-TOTP login with the new achieved claim. Ordinary reconciliation
+executes the real post-start program and must leave the epoch unchanged.
+
+A fresh run creates a cluster-local backup destination. On a reused disposable
+guest, `backup --reuse-owned-repository <UUID>` permits only an explicitly owned,
+uniquely identified destination with provider `cluster` and the current node's
+exact VPN WebDAV URL. It never silently adopts, creates or changes another
+repository. Inspect any interrupted mutation before retrying; the runner does
+not automatically clear its interruption barrier.
+
+Evidence contains private credentials, cookies and tokens in owner-only files;
+export only the sanitized summary. Cleanup removes only the tracked module IDs.
+The parent must tear down the disposable guest/registry and account for retained
+backup repositories, snapshots and private evidence. Local backup storage does
+not survive loss of the guest. The fixture uses a local Keycloak user and does
+not replace the separate LDAP/group/reset-identity or relying-party tests.

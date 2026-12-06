@@ -35,7 +35,7 @@ class CleanupAuthority(unittest.TestCase):
         def wait_ready():
             nonlocal ready
             ready = True
-        def managed_realms(client):
+        def managed_realms(client, strict=False):
             if not ready:
                 raise RuntimeError('HTTP 503: Bootstrap in progress')
             return ['ad.test']

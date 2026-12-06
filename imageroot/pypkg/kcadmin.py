@@ -172,15 +172,16 @@ def save_agent_secret(client_secret, admin_api_scope=False):
     finally:
         os.umask(old_umask)
 
-def managed_realms(kc):
+def managed_realms(kc, strict=False):
     """Return the names of the realms managed by the module: all realms
-    except master."""
+    except master. With strict=True, propagate inventory errors including
+    HTTP 403 rather than treating forbidden inventory as empty."""
     try:
         reps = kc.get("", params={"briefRepresentation": "true"})
     except KeycloakError as ex:
         # ns8-agent sees only the realms it created: with none, the
         # list request is forbidden
-        if ex.status == 403:
+        if ex.status == 403 and not strict:
             return []
         raise
     return [rep["realm"] for rep in reps if rep["realm"] != "master"]

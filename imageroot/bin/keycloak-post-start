@@ -67,7 +67,7 @@ with idprealm.realms_lock():
     kc = kcadmin.agent_client()
     certificate_realms = []
     restore_pending = Path('mfa-restore-pending')
-    for realm in kcadmin.managed_realms(kc):
+    for realm in kcadmin.managed_realms(kc, strict=restore_pending.exists()):
         if restore_pending.exists():
             idpmfa.restore_epoch(kc, realm)
         idpmfa.reconcile(kc, realm)
