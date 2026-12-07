@@ -210,6 +210,8 @@ def ensure_realm(kc, domain):
         kc.renew_token()
         ensure_ldap_uuid_scope(kc, domain)
     ensure_federation(kc, domain)
+    import idpdevices
+    idpdevices.ensure_account_theme(kc, domain)
     import idpmfa
     if idpmfa.active(kc.get('/' + idpmfa.path(domain))):
         idpmfa.reconcile(kc, domain)

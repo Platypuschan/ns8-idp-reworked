@@ -24,6 +24,7 @@ import sys
 import agent
 import agent.ldapproxy
 import idpaccess
+import idpdevices
 import idpcert
 import idplegacy
 import idpguardian
@@ -68,6 +69,7 @@ with idprealm.realms_lock():
     certificate_realms = []
     restore_pending = Path('mfa-restore-pending')
     for realm in kcadmin.managed_realms(kc, strict=restore_pending.exists()):
+        idpdevices.ensure_account_theme(kc, realm)
         if restore_pending.exists():
             idpmfa.restore_epoch(kc, realm)
         idpmfa.reconcile(kc, realm)

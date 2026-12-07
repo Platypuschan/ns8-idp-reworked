@@ -114,6 +114,12 @@
                 "pattern": "^[^/,\\r\\n]+$"
             }
         },
+        "app_devices_url": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "Opt-in device bridge at /identity/ns8/devices on an exact HTTPS callback origin. null removes it; omission preserves it. Credentials are derived server-side, never supplied by a browser."
+        },
         "expected_access_group": {
             "type": "string",
             "minLength": 1,

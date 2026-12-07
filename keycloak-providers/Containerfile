@@ -8,11 +8,18 @@
 # options are built in, so the server starts with --optimized.
 #
 
+# Rebuild the pinned native account UI so the extension shares its auth context.
+FROM docker.io/library/node:26.13.1-slim AS account-ui
+WORKDIR /usr/src/account-ui
+COPY account-ui/ ./
+RUN node build-account.mjs /account-theme
+
 # Build the provider jars
 FROM docker.io/library/maven:3.10.0-eclipse-temurin-21 AS providers
 WORKDIR /usr/src
 COPY ns8-authenticators ns8-authenticators
 COPY ns8-mappers ns8-mappers
+COPY --from=account-ui /account-theme/ ns8-authenticators/src/main/resources/theme/ns8/account/resources/
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -q -f ns8-authenticators/pom.xml package \
     && mkdir /providers \

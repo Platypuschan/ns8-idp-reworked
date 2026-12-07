@@ -1,6 +1,6 @@
 {
     "themes": [{
         "name": "ns8",
-        "types": ["welcome"]
+        "types": ["welcome", "account"]
     }]
 }

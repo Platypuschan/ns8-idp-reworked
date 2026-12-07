@@ -1,10 +1,12 @@
-Erste stabile Version des angepassten Identity-Provider-Moduls für NethServer 8 (Keycloak 26.8.2).
+# Vorbereitung 0.1.4-rc.6 – Anwendungsgeräte
 
-- Keycloak-Laufzeit und Provider von 26.8.1 auf 26.8.2 angehoben: enthält die Sicherheitskorrekturen des Upstream-Releases 26.8.2 (u. a. Admin-API-Audience-Prüfung, Authentifizierungs-Race, id_token_hint-Logout).
-- Betriebsrichtlinien auf der Seite **Einstellungen** (Admin-Konsole nur vom Knoten, Gruppen nur aus dem Verzeichnis, Stamm-URL zur Kontoseite, strenge Anwendungsadressen), standardmäßig an.
-- Client-Gruppenregel, optionale Tokenlaufzeit und Anmeldung mit Gerätezertifikat (benötigt `traefik-reworked` 4.2.5-reworked.1 oder neuer).
-- Härtung: Das Einordnen der Zertifikats-Ausführung im Browser-Flow ist beschränkt und bricht mit Fehler ab, statt endlos zu laufen.
+Noch kein veröffentlichtes Release und keine Rolloutfreigabe. Begleitänderung: Vaultwarden Reworked mit Geräte-Bridge (Vorbereitung 0.1.7-rc.2).
 
-Update-Reihenfolge: Zuerst bei Nutzung der Zertifikatsanmeldung `traefik-reworked`, danach dieses Modul. Bestehende Realms, Clients und Tresordaten bleiben erhalten.
+- Neue native Kontoseite **Anwendungsgeräte** (Deutsch/Englisch), getrennt von den aktiven Keycloak-SSO-Sitzungen. Zeigt registrierte Geräte unterstützter Anwendungen, letzte bekannte Aktivität und Einzelwiderruf.
+- Serverseitige Identitätszuordnung aus dem authentifizierten Konto, keine E-Mail-Zuordnung und keine Anwendungstokens im Browser. Eng begrenzte HTTPS/HMAC-Verbindung mit festen registrierten Endpunkten, strikter Zertifikatsprüfung, Antwortgrößen- und Zeitlimits.
+- Gerätebezeichnungen werden begrenzt und als Text dargestellt; Gerätekennungen bleiben unverändert. Drittanbieter-Kontothemes werden nicht überschrieben; deren Integration ist separat erforderlich.
+- Zentrale MFA-Policy, vorhandene SSO-Sitzungsgrenzen, Zertifikatsanmeldung und die bisherige Gruppenprüfung werden durch die Geräteübersicht nicht verändert.
 
-Nicht von der CI abgedeckt: `lets_encrypt=true` mit Zertifikatsanmeldung, vollständige Wiederherstellung, kompletter Bitwarden-Login mit MFA. Keine Katalogaufnahme.
+Prüfstand: lokale Python-/Java-Tests, vollständiger Runtimebuild, echte native Kontoseite einschließlich Berechtigungs-/TLS-Negativfällen sowie kombinierter Browser-/PostgreSQL-/Vaultwarden-Test gegen veröffentlichte unveränderliche Testkandidaten erfolgreich. Geänderte Runtimes bestehen außerdem die bestehenden Samba/LDAP/OIDC-Protokolltests. Laufende vollständige Hosted-/NS8-Abnahme bleibt separat; keine pauschale Restore-/Android-Abnahme daraus ableiten.
+
+Bei später freigegebener Aktualisierung zuerst dieses IdP-Modul, danach das passende Vaultwarden-Modul aktualisieren. Bestehende Instanzen aktualisieren, keine zweite Instanz anlegen. Registrierte Anwendungsgeräte sind kein Online-Präsenzsignal; lokale Offline-Tresorkopien können nicht aus der Ferne gelöscht werden.
