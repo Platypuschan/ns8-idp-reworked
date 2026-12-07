@@ -63,6 +63,10 @@ def action_worker(script, lockfile, pipe):
     legacy=types.ModuleType('idplegacy')
     legacy.remove_federated_idps=lambda *a:None
     sys.modules['idplegacy']=legacy
+    devices=types.ModuleType('idpdevices')
+    devices.ensure_account_theme=lambda *a:None
+    devices.sync_local_hosts=lambda *a:None
+    sys.modules['idpdevices']=devices
     sys.stdin=io.StringIO(json.dumps({'domain':'ad.test','client_id':'review1','enabled':False}))
     pipe.send('started')
     try:

@@ -15,16 +15,20 @@ Before=postgres.service keycloak-init.service keycloak.service
 [Service]
 Environment=PODMAN_SYSTEMD_UNIT=%n
 EnvironmentFile=%E/state/environment
+# Written by idp-prepare-network just before the pod is created
+EnvironmentFile=-%E/state/idp-network.env
 WorkingDirectory=%E/state
 Restart=always
 TimeoutStopSec=70
 ExecStartPre=/bin/rm -f %t/idp.pid %t/idp.pod-id
+ExecStartPre=runagent idp-prepare-network
 ExecStartPre=/usr/bin/podman pod create \
     --infra-conmon-pidfile=%t/idp.pid \
     --pod-id-file=%t/idp.pod-id \
     --name=%N \
     --network=pasta \
     --publish=127.0.0.1:${TCP_PORT}:8080 \
+    $IDP_NETWORK_ARGS \
     --replace
 ExecStart=/usr/bin/podman pod start --pod-id-file=%t/idp.pod-id
 ExecStop=/usr/bin/podman pod stop --ignore --pod-id-file=%t/idp.pod-id -t 10
