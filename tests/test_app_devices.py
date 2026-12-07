@@ -125,11 +125,13 @@ class EndpointTests(unittest.TestCase):
         with patch.dict(sys.modules, {'agent': agent, 'idprealm': realm, 'kcadmin': admin,
                                     'idpaccess': types.ModuleType('idpaccess'), 'idpdevices': module}), \
              patch.dict(os.environ, {'AGENT_TASK_USER': 'module/vaultwarden1'}), \
+             patch.object(module, 'sync_local_hosts') as sync, \
              patch.object(sys, 'stdin', io.StringIO(json.dumps(request))), contextlib.redirect_stdout(output):
             runpy.run_path(str(ROOT / 'imageroot/actions/register-client/20register'), run_name='__main__')
         self.assertTrue(kc.put.called, 'registered application endpoint was ignored')
         self.assertEqual(kc.put.call_args.args[1]['attributes']['ns8.app_devices_url'], request['app_devices_url'])
         self.assertEqual(realm.ensure_client.call_args.args[2], 'vaultwarden1')
+        sync.assert_called_once()
         self.assertEqual(json.loads(output.getvalue())['client_id'], 'vaultwarden1')
     def test_schema_rejects_empty_or_nonstring_endpoint(self):
         import json
@@ -174,3 +176,64 @@ class EndpointTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ColocatedBridgeTests(unittest.TestCase):
+    def module(self):
+        spec = importlib.util.spec_from_file_location('colocated_idpdevices', ROOT / 'imageroot/pypkg/idpdevices.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def client(self, module_id, url):
+        return {'attributes': {'ns8.module_id': module_id, 'ns8.app_devices_url': url}}
+
+    def test_only_hosts_of_modules_on_this_node_are_mapped(self):
+        module = self.module()
+        clients = [self.client('vw1', 'https://Vault.example.test/identity/ns8/devices'),
+                   self.client('vw2', 'https://remote.example.test/identity/ns8/devices'),
+                   self.client('vw3', 'https://127.0.0.1/identity/ns8/devices'),
+                   {'attributes': {'ns8.module_id': 'gitea1'}}]
+        self.assertEqual(module.local_hosts(clients, {'vw1': '1', 'vw2': '2', 'vw3': '1', 'gitea1': '1'}, 1),
+                         ['vault.example.test'])
+
+    def test_prepare_network_writes_pod_args_and_applied_state(self):
+        import os, tempfile
+        module = self.module()
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = os.getcwd(); os.chdir(directory)
+            try:
+                Path('device-hosts').write_text('vault.example.test\nbad host;rm\n')
+                module.prepare_network()
+                self.assertEqual(Path('idp-network.env').read_text(),
+                                 'IDP_NETWORK_ARGS=--add-host=vault.example.test:host-gateway\n')
+                self.assertEqual(Path('device-hosts.applied').read_text(), 'vault.example.test\n')
+                os.remove('device-hosts')
+                module.prepare_network()
+                self.assertEqual(Path('idp-network.env').read_text(), 'IDP_NETWORK_ARGS=\n')
+            finally:
+                os.chdir(cwd)
+
+    def test_restart_is_scheduled_only_when_hosts_differ_from_the_running_pod(self):
+        import os, tempfile
+        from unittest.mock import Mock
+        module = self.module()
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = os.getcwd(); os.chdir(directory)
+            try:
+                schedule = Mock()
+                self.assertFalse(module.sync_hosts([], schedule))
+                self.assertTrue(module.sync_hosts(['vault.example.test'], schedule))
+                schedule.assert_called_once()
+                Path('device-hosts.applied').write_text('vault.example.test\n')
+                self.assertFalse(module.sync_hosts(['vault.example.test'], schedule))
+                self.assertEqual(schedule.call_count, 1)
+            finally:
+                os.chdir(cwd)
+
+    def test_pod_unit_applies_prepared_arguments(self):
+        unit = (ROOT / 'imageroot/systemd/user/idp.service').read_text()
+        self.assertLess(unit.index('runagent idp-prepare-network'), unit.index('podman pod create'))
+        self.assertIn('EnvironmentFile=-%E/state/idp-network.env', unit)
+        self.assertIn('$IDP_NETWORK_ARGS', unit)
+        self.assertNotIn('${IDP_NETWORK_ARGS}', unit)

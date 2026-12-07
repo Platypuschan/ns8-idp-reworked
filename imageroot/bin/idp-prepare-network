@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 Nethesis S.r.l.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+# Map the hosts of co-located application-device bridges to the host gateway
+# before the pod is created (see idpdevices.prepare_network).
+
+import idpdevices
+
+idpdevices.prepare_network()

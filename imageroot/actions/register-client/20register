@@ -70,6 +70,11 @@ with idprealm.realms_lock():
 
     if 'app_devices_url' in request:
         idpdevices.set_endpoint(kc, domain, kc.find_client(domain, module_id), request['app_devices_url'])
+        try:
+            idpdevices.sync_local_hosts(kc, rdb)
+        except Exception as ex:
+            # The registration itself is complete; keycloak-post-start repeats this
+            print(agent.SD_WARNING + f"Cannot update the application-device bridge hosts: {ex}", file=sys.stderr)
 
     if "groups_claim" in request:
         if not request.get("access_required", False):

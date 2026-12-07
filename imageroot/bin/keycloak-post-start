@@ -102,6 +102,11 @@ with idprealm.realms_lock():
             certificate_realms.append(realm)
 
     restore_pending.unlink(missing_ok=True)
+    try:
+        # Keep the pod able to reach co-located application-device bridges
+        idpdevices.sync_local_hosts(kc, rdb)
+    except Exception as ex:
+        print(agent.SD_WARNING + f"Cannot update the application-device bridge hosts: {ex}", file=sys.stderr)
     if certificate_realms:
         from idp_routes import certificate_transport
         # Repair routes after restore/update and rebind a flow which a legacy

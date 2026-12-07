@@ -45,8 +45,11 @@ class CleanupAuthority(unittest.TestCase):
         access = types.ModuleType('idpaccess')
         access.reconcile = Mock()
         legacy = types.ModuleType('idplegacy')
+        devices = types.ModuleType('idpdevices')
+        devices.ensure_account_theme = Mock()
+        devices.sync_local_hosts = Mock()
         with patch.dict(sys.modules, {'agent': agent, 'agent.ldapproxy': ldap, 'idprealm': realm,
-                'kcadmin': admin, 'idpaccess': access, 'idplegacy': legacy}):
+                'kcadmin': admin, 'idpaccess': access, 'idplegacy': legacy, 'idpdevices': devices}):
             if failure:
                 with self.assertRaises(ConnectionError):
                     runpy.run_path(str(ROOT / 'imageroot/bin/keycloak-post-start'))
