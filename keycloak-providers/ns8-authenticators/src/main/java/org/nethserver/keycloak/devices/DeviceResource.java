@@ -73,9 +73,9 @@ public final class DeviceResource implements RealmResourceProvider {
     public Response revoke(@PathParam("clientId") String clientId, String json) {
         var auth=authenticate(); var realm=session.getContext().getRealm();
         if (!allowed(auth,realm)) return denied(auth);
-        String device;
+        String device; boolean endSso;
         try {
-            device=parseDeviceId(json);
+            var parsed=parseRequest(json); device=parsed.device(); endSso=parsed.endSso();
         } catch (Exception ex) { return reply(400,Map.of("error","invalid_request")); }
         var client=realm.getClientByClientId(clientId);
         if (!configured(client)) return reply(404,Map.of("error","not_found"));
@@ -86,19 +86,40 @@ public final class DeviceResource implements RealmResourceProvider {
             if (result.status()==404) return reply(404,Map.of("error","not_found"));
             if (!Boolean.TRUE.equals(result.body().get("revoked")) || !device.equals(result.body().get("device_id")))
                 throw new IllegalArgumentException("Unconfirmed revocation");
-            return reply(200,Map.of("revoked",true,"device_id",device));
+            // Optional: end every SSO session of this user, so that an application
+            // (e.g. the web vault) cannot sign in again silently. The device
+            // revocation above is already final; report this part separately.
+            boolean ended=false;
+            if (endSso) {
+                try { session.sessions().removeUserSessions(realm,auth.user()); ended=true; }
+                catch (Exception ex) { ended=false; }
+            }
+            return reply(200,Map.of("revoked",true,"device_id",device,"sso_ended",ended));
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
             return reply(503,Map.of("error","unavailable"));
         }
     }
 
+    record RevokeRequest(String device, boolean endSso) { }
+
     static String parseDeviceId(String json) throws java.io.IOException {
+        return parseRequest(json).device();
+    }
+
+    /** Only `device_id` and the optional boolean `end_sso` are accepted. */
+    static RevokeRequest parseRequest(String json) throws java.io.IOException {
         if (json == null || json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > DeviceBridge.MAX_BYTES)
             throw new IllegalArgumentException("Invalid request size");
         Map<?,?> body=JsonSerialization.readValue(json,Map.class);
-        if (body == null || !body.keySet().equals(Set.of("device_id"))) throw new IllegalArgumentException("Invalid request fields");
-        return DeviceBridge.identifier(body.get("device_id"));
+        if (body == null || !body.containsKey("device_id") || !Set.of("device_id","end_sso").containsAll(body.keySet()))
+            throw new IllegalArgumentException("Invalid request fields");
+        boolean endSso=false;
+        if (body.containsKey("end_sso")) {
+            if (!(body.get("end_sso") instanceof Boolean flag)) throw new IllegalArgumentException("Invalid end_sso");
+            endSso=flag;
+        }
+        return new RevokeRequest(DeviceBridge.identifier(body.get("device_id")),endSso);
     }
 
     static boolean allowed(AuthResult auth, RealmModel realm) {

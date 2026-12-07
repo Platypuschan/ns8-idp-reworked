@@ -23,4 +23,15 @@ class DeviceResourceTest {
             assertThrows(Exception.class, () -> parse(json));
         }
     }
+    @Test void endSsoIsAnOptionalStrictBoolean() throws Exception {
+        assertFalse(DeviceResource.parseRequest("{\"device_id\":\"a\"}").endSso());
+        assertFalse(DeviceResource.parseRequest("{\"device_id\":\"a\",\"end_sso\":false}").endSso());
+        var request = DeviceResource.parseRequest("{\"device_id\":\"a\",\"end_sso\":true}");
+        assertTrue(request.endSso());
+        assertEquals("a", request.device());
+        for (String json : java.util.List.of("{\"device_id\":\"a\",\"end_sso\":\"true\"}", "{\"device_id\":\"a\",\"end_sso\":1}",
+                "{\"device_id\":\"a\",\"end_sso\":null}", "{\"end_sso\":true}", "{\"device_id\":\"a\",\"end_sso\":true,\"x\":1}")) {
+            assertThrows(Exception.class, () -> DeviceResource.parseRequest(json));
+        }
+    }
 }
