@@ -27,7 +27,7 @@ jobs:
       version: ${{ steps.images.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - run: pip install requests jsonschema cryptography robotframework robotframework-sshlibrary
+      - run: pip install requests jsonschema cryptography robotframework robotframework-sshlibrary pyyaml
       - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - run: sudo apt-get update && sudo apt-get install -y podman skopeo
       - name: Build isolated candidate images
@@ -48,6 +48,22 @@ jobs:
           podman build --layers -t "$base/idp-reworked:$tag" --build-arg "KEYCLOAK_IMAGE=$base/idp-reworked-keycloak@$digest" -f Containerfile .
           podman push "$base/idp-reworked:$tag"
           printf 'image=%s/idp-reworked:%s\nruntime=%s/idp-reworked-keycloak\ncandidate=%s\nversion=%s\n' "$base" "$tag" "$base" "$tag" "$version" >> "$GITHUB_OUTPUT"
+  app-devices:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install requests cryptography playwright
+      - run: python3 -m playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y podman
+      - run: podman pull docker.io/library/python:3.13-slim
+      - name: Native account browser and authenticated TLS bridge contracts
+        env:
+          IMAGE: ${{ needs.build.outputs.runtime }}:${{ needs.build.outputs.candidate }}
+        run: python3 tests/app-devices/run_native.py
   qemu:
     needs: build
     strategy:
@@ -86,7 +102,7 @@ jobs:
       args: ${{ matrix.bootstrap && needs.build.outputs.image || '-v SCENARIO:install -v CERTIFICATE_TRANSPORT_TEST:True' }}
   publish:
     if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
-    needs: [build, qemu]
+    needs: [build, app-devices, qemu]
     runs-on: ubuntu-26.04
     permissions:
       contents: write

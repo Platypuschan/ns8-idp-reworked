@@ -1,1 +1,2 @@
 org.nethserver.keycloak.home.HomeRedirectFactory
+org.nethserver.keycloak.devices.DeviceResourceFactory

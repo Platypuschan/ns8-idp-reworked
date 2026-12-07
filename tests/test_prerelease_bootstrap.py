@@ -127,7 +127,7 @@ class PrereleaseBootstrap(unittest.TestCase):
         legs = qemu['strategy']['matrix']['include']
         self.assertEqual({leg['distro'] for leg in legs}, {'debian13', 'rocky9'})
         self.assertEqual(qemu['needs'], 'build')
-        self.assertEqual(workflow['jobs']['publish']['needs'], ['build', 'qemu'])
+        self.assertEqual(workflow['jobs']['publish']['needs'], ['build', 'app-devices', 'qemu'])
         self.assertNotIn('continue-on-error', qemu)
         for leg in legs:
             with self.subTest(distro=leg['distro']):
