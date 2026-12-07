@@ -246,6 +246,17 @@ while True:threading.Thread(target=pump,args=(s.accept()[0],),daemon=True).start
                 assert requests.get(ENDPOINT,headers=short_headers,timeout=10).status_code==200
                 time.sleep(3)
                 assert requests.post(ENDPOINT+'/vault/revoke',headers=short_headers,json={'device_id':'device-one'},timeout=10).status_code==401
+                # Optional end_sso: strict boolean, device revoked, every SSO session of the user ended.
+                fresh=requests.post(ISSUER+'/protocol/openid-connect/token',data={'grant_type':'password','client_id':'account-console','username':'native-user','password':'synthetic-password'},timeout=10); fresh.raise_for_status()
+                fresh_headers={'Authorization':'Bearer '+fresh.json()['access_token']}
+                STATE['devices']=[DEVICE]
+                assert requests.post(ENDPOINT+'/vault/revoke',headers=fresh_headers,json={'device_id':'device-one','end_sso':'yes'},timeout=10).status_code==400
+                native_user=admin_get('/users?username=native-user&exact=true')[0]['id']
+                assert admin_get('/users/'+native_user+'/sessions')
+                r=requests.post(ENDPOINT+'/vault/revoke',headers=fresh_headers,json={'device_id':'device-one','end_sso':True},timeout=10)
+                assert r.status_code==200 and r.json()=={'revoked':True,'device_id':'device-one','sso_ended':True},r.text
+                assert admin_get('/users/'+native_user+'/sessions')==[]
+                print('PASS revoke with end_sso ends every SSO session of the user')
                 admin_put('/clients/'+console_client['id'],console_original)
                 print('PASS German account view, genuinely expired account bearer rejected')
                 print('EVIDENCE',str(evidence))

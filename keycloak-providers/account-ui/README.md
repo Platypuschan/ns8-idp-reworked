@@ -16,7 +16,7 @@ podman build -t localhost/ns8-app-devices:20261206 keycloak-providers
 
 ## API/security contract
 
-- Realm provider: `GET /realms/{realm}/ns8-app-devices` and `POST /realms/{realm}/ns8-app-devices/{clientId}/revoke` with JSON containing only `device_id`.
+- Realm provider: `GET /realms/{realm}/ns8-app-devices` and `POST /realms/{realm}/ns8-app-devices/{clientId}/revoke` with JSON containing `device_id` and optionally the boolean `end_sso` (additionally removes every SSO session of the user after the device revocation; the reply carries `sso_ended`).
 - Native `BearerTokenAuthenticator` verifies the account audience/session. Additional authorization requires `azp=account-console`, an enabled nonservice user and the live `account/manage-account` role. Cookies/admin tokens are not substitutes.
 - Destinations come only from the selected enabled confidential OIDC client's `ns8.app_devices_url`, independently revalidated as a fixed HTTPS endpoint on an exact registered redirect origin. No IP/local-host literal, userinfo, query, fragment, non-443 port or arbitrary path. DNS names are bounded to valid label/host lengths. HTTPS certificates and hostnames are verified using Keycloak's configured truststore.
 - Credential: lowercase hex HMAC-SHA256 with client secret as UTF-8 key and literal UTF-8 message `ns8-app-devices-v1`; sent only as `X-NS8-Devices`. OIDC tokens, cookies and admin credentials never reach the bridge.
