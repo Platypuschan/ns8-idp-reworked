@@ -31,12 +31,10 @@ def podman_args():
     ]
 
 def bootstrap_temp_client(client_id, client_secret):
-    """Create a temporary admin client directly in the database. The
-    command exit code is not reliable: the caller checks the client
-    credentials instead."""
+    """Create a temporary admin client offline, after schema migration."""
     print(f"Creating temporary client {client_id}...", file=sys.stderr)
     subprocess.run(podman_args() + [
-        "--rm", "--env=KC_TEMP_SECRET",
+        "--rm", "--name=" + TEMP_CONTAINER, "--env=KC_TEMP_SECRET",
         os.environ["IDP_REWORKED_KEYCLOAK_IMAGE"],
         "bootstrap-admin", "service", "--optimized",
         "--client-id=" + client_id,
@@ -44,7 +42,7 @@ def bootstrap_temp_client(client_id, client_secret):
     ], env=dict(os.environ, KC_TEMP_SECRET=client_secret),
         # The container output is already in the journal, from the
         # Podman log driver. Keep stderr for Podman errors.
-        stdout=subprocess.DEVNULL)
+        stdout=subprocess.DEVNULL, check=True, timeout=300)
 
 def start_temp_server():
     print("Starting temporary Keycloak server...", file=sys.stderr)
@@ -54,11 +52,17 @@ def start_temp_server():
         # The HTTPS hostname satisfies the "external" SSL requirement of
         # the master realm
         "start", "--optimized", "--hostname=https://" + os.environ["IDP_HOSTNAME"],
-    ], stdout=sys.stderr, check=True)
+    ], stdout=sys.stderr, check=True, timeout=60)
 
 def stop_temp_server():
-    subprocess.run(["podman", "stop", "--ignore", "-t", "30", TEMP_CONTAINER], stdout=sys.stderr)
-    subprocess.run(["podman", "rm", "--ignore", "-f", TEMP_CONTAINER], stdout=sys.stderr)
+    try:
+        subprocess.run(["podman", "stop", "--ignore", "-t", "30", TEMP_CONTAINER],
+            stdout=sys.stderr, check=True, timeout=45)
+    finally:
+        # Also remove a container whose startup or graceful shutdown failed.
+        # A failed cleanup must abort init, never proceed to offline bootstrap.
+        subprocess.run(["podman", "rm", "--ignore", "-f", TEMP_CONTAINER],
+            stdout=sys.stderr, check=True, timeout=45)
 
 def setup_agent_client(kc):
     """Create ns8-agent or reset its secret, and grant its roles. Return
@@ -118,8 +122,17 @@ def delete_temp_clients(kc):
 temp_client_id = TEMP_CLIENT_PREFIX + secrets.token_hex(4)
 temp_client_secret = secrets.token_urlsafe(32)
 
-bootstrap_temp_client(temp_client_id, temp_client_secret)
+# bootstrap-admin is an offline command: unlike server startup it cannot
+# migrate an older database. Finish normal startup (including schema migration)
+# and release the database before creating the temporary credentials.
 try:
+    start_temp_server()
+    kcadmin.wait_ready()
+finally:
+    stop_temp_server()
+
+try:
+    bootstrap_temp_client(temp_client_id, temp_client_secret)
     start_temp_server()
     kcadmin.wait_ready()
     kc = kcadmin.Client(temp_client_id, temp_client_secret)
