@@ -9,7 +9,7 @@
 #
 
 # Rebuild the pinned native account UI so the extension shares its auth context.
-FROM docker.io/library/node:26.13.1-slim AS account-ui
+FROM docker.io/library/node:26.14.0-slim AS account-ui
 WORKDIR /usr/src/account-ui
 COPY account-ui/ ./
 RUN node build-account.mjs /account-theme
