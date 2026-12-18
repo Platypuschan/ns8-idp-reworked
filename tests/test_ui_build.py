@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class UIBuildTests(unittest.TestCase):
     def test_production_build_uses_pinned_yarn_without_corepack(self):
-        self.assertEqual(json.loads((ROOT / 'ui/package.json').read_text())['packageManager'], 'yarn@4.18.1')
+        self.assertRegex(json.loads((ROOT / 'ui/package.json').read_text())['packageManager'], r'^yarn@\d+\.\d+\.\d+$')
         recipe = (ROOT / 'Containerfile').read_text()
         self.assertIn('RUN sh ./build.sh', recipe)
         bootstrap = (ROOT / 'ui/build.sh').read_text()

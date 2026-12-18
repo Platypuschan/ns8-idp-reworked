@@ -1,4 +1,4 @@
-FROM docker.io/library/node:26.13.1-slim AS ui
+FROM docker.io/library/node:26.15.0-slim AS ui
 WORKDIR /src
 ENV NODE_OPTIONS=--openssl-legacy-provider
 COPY ui/ ./
@@ -13,4 +13,4 @@ LABEL org.opencontainers.image.source="https://github.com/Platypuschan/ns8-idp-r
       org.nethserver.tcp-ports-demand="1" \
       org.nethserver.rootfull="0" \
       org.nethserver.min-core="3.23.2" \
-      org.nethserver.images="${KEYCLOAK_IMAGE} docker.io/library/postgres:18.6-trixie"
+      org.nethserver.images="${KEYCLOAK_IMAGE} docker.io/library/postgres:18.7-trixie"
