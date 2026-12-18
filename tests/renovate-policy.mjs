@@ -27,6 +27,12 @@ for (const name of ['quay.io/keycloak/keycloak', 'org.keycloak:keycloak-core', '
     if (type === 'major') assert.equal(result.dependencyDashboardApproval, true);
   }
 }
+{
+  const result = await applyPackageRules({ ...raw, packageFile: 'ui/package.json', depName: 'vue-i18n', packageName: 'vue-i18n', updateType: 'major' });
+  assert.equal(result.enabled, false, 'vue-i18n 9+ needs Vue 3');
+  const minor = await applyPackageRules({ ...raw, packageFile: 'ui/package.json', depName: 'vue-i18n', packageName: 'vue-i18n', updateType: 'minor' });
+  assert.notEqual(minor.enabled, false);
+}
 assert.equal(inc('0.1.0', 'patch'), '0.1.1');
 assert.equal(inc('0.1.0-rc.5', 'patch'), '0.1.0', 'patch is not rc.6');
 assert.equal(raw.bumpVersions?.length ?? 0, 0, 'no unscoped bump');
