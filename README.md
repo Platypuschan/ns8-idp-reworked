@@ -1,6 +1,6 @@
 # ns8-idp-reworked
 
-Stabile Version **0.1.0** (Keycloak 26.8.2); die Vorabversionen 0.1.0-rc.1 bis rc.5 bleiben als Pre-Releases erhalten. Eigenständiges angepasstes Modul mit optionaler Client-Gruppenregel, einstellbar auf der Seite **Zugriff**, optionaler Tokenlaufzeit und optionaler [Anmeldung mit Gerätezertifikat](docs/CERTIFICATES.md); keine externen Identitätsanbieter; keine Aufnahme in den NS8-Katalog.
+Stabile Version **0.1.0** (Keycloak 26.8.2); die Vorabversionen 0.1.0-rc.1 bis rc.5 bleiben als Pre-Releases erhalten. Eigenständiges angepasstes Modul mit optionaler Client-Gruppenregel, einstellbar auf der Seite **Zugriff** und optionaler Tokenlaufzeit; keine externen Identitätsanbieter; keine Aufnahme in den NS8-Katalog.
 
 [Prüfnachweise und Image-Digests](docs/RELEASE-0.1.0.md) ([0.1.0-rc.5](docs/RELEASE-0.1.0-rc.5.md), [0.1.0-rc.3](docs/RELEASE-0.1.0-rc.3.md), [0.1.0-rc.2](docs/RELEASE-0.1.0-rc.2.md), [0.1.0-rc.1](docs/RELEASE-0.1.0-rc.1.md)) · [Release-Ablauf](docs/PRERELEASE.md) · [Gitea-SSO](docs/GITEA-SSO.md)
 
@@ -413,12 +413,6 @@ before it existed.
 ## Running tests locally
 
 Site policies (admin console, group memberships, host root, client addresses) are switched on the Settings page, see [ADR 0004](docs/decisions/0004-site-policies.md).
-
-Optional personal device certificate sign-in is documented in
-[CERTIFICATES.md](docs/CERTIFICATES.md). It includes an administrator-only
-enrollment/revocation page and requires the accompanying NS8 Traefik route API
-extension; the stock proxy cannot enable the feature. The existing password
-login and live LDAP group access policy remain available.
 
 This module uses the NS8 standard testing infrastructure. For instructions on how to run the test suite locally, refer to the [Running tests locally](https://github.com/NethServer/ns8-github-actions/blob/v1/README.md#running-tests-locally) section of the ns8-github-actions README.
 

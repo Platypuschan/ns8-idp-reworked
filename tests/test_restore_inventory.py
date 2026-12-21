@@ -43,7 +43,7 @@ class RestoreInventory(unittest.TestCase):
         self.modules = {'agent': self.agent, 'agent.tasks': self.tasks,
                         'agent.ldapproxy': self.ldap, 'idprealm': self.realm,
                         'idpmfa': self.mfa}
-        for name in ('idpaccess', 'idpcert', 'idplegacy', 'idpguardian'):
+        for name in ('idpaccess', 'idpcertremoval', 'idplegacy', 'idpguardian'):
             self.modules[name] = types.ModuleType(name)
         spec = importlib.util.spec_from_file_location('kcadmin', IMAGE / 'pypkg/kcadmin.py')
         self.admin = importlib.util.module_from_spec(spec)

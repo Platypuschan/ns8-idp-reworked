@@ -1,4 +1,3 @@
-org.nethserver.keycloak.access.DeviceCertificateFactory
 org.nethserver.keycloak.mfa.PasswordFactory
 org.nethserver.keycloak.mfa.OtpFactory
 org.nethserver.keycloak.mfa.CookieFactory

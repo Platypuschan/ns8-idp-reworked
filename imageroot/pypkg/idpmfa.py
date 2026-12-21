@@ -230,13 +230,12 @@ def alter_policy(kc, domain, mode, expected_revision, confirm, sso_max_age_secon
     # Desired mode, new epoch and pending marker survive failures. Never roll back
     # to an old proof/session or reopen traffic after partial installation.
     _attrs(kc, domain, {MODE: mode, EPOCH: secrets.token_hex(24), REVISION: str(expected_revision + 1),
-        MAX_AGE: str(sso_max_age_seconds), STATE: 'pending', 'ns8.x509.enabled': 'false'}, enabled=False)
+        MAX_AGE: str(sso_max_age_seconds), STATE: 'pending'}, enabled=False)
     revoke_sessions(kc, domain)
     if mode == 'password_totp':
         install_enforcement(kc, domain)
         browser = FLOW
     else:
-        # Never restore a remembered certificate-only flow implicitly.
         browser = 'browser'
     _finish_transition(kc, domain, browser, mode)
     return get_policy(kc, domain)

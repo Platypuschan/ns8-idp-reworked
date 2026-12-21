@@ -99,7 +99,7 @@ jobs:
       version_tag: ${{ needs.build.outputs.candidate }}
       install_args: *release_bootstrap
       script: ${{ matrix.bootstrap && 'tests/ns8/bootstrap-rocky.sh' || '' }}
-      args: ${{ matrix.bootstrap && needs.build.outputs.image || '-v SCENARIO:install -v CERTIFICATE_TRANSPORT_TEST:True' }}
+      args: ${{ matrix.bootstrap && needs.build.outputs.image || '-v SCENARIO:install' }}
   publish:
     if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
     needs: [build, app-devices, qemu]

@@ -1,5 +1,10 @@
 # Optional personal device certificates
 
+> **Status: superseded, removed in 0.1.4-rc.10.** The feature, the Keycloak authenticator and the
+> `client_certificates` route option of the Traefik module no longer exist. Upgrading instances
+> have the realm attributes, flow, LDAP mapper, route headers and proxy secret removed at the next
+> Keycloak start (`idpcertremoval.py`). The text below is the historical decision record.
+
 Date: 2026-10-31. User request: research, implement and test LXD-style certificate
 authentication in ns8-idp-reworked; use the physical L8 tablet where available.
 Implementation decision by Codex; no release/production deployment authorization.

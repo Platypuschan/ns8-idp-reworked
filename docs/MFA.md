@@ -104,7 +104,7 @@ install/check the exact owned flow, completion action and dynamic client gates,
 and verify readiness while the realm is still closed. Only then is it reopened.
 Failures leave the pending revision and closed realm, not the previous weaker
 configuration. Retry with an owner action and the current revision. Do not repair
-an active policy by binding the stock/certificate flow in the Keycloak console.
+an active policy by binding the stock flow in the Keycloak console.
 
 Reset verifies the immutable LDAP identity before any write, persists a blocked
 state and fresh credential generation before deletion, deletes **only OTP**
@@ -113,14 +113,11 @@ revokes online/offline sessions, and reads all effects back. A partial failure
 returns `blocked:true,retryable:true,issues:["reset_incomplete"]`. A failed
 unblock readback re-blocks; if that durability cannot be established, the realm
 is closed. Authorized owner retry is the supported recovery. No password, other
-factor, certificate registration or directory group is deleted by reset.
+factor or directory group is deleted by reset.
 
 Ordinary reconciliation never rotates a healthy epoch or silently activates an
 off policy. Drift/incomplete active enforcement closes the realm instead of
-weakening it. Certificate/legacy repair paths cannot replace an active MFA flow.
-A policy transition turns off remembered certificate-only login enablement but
-retains certificate registrations; disabling MFA does not silently re-enable it.
-An owner can explicitly configure certificate login later while MFA is off.
+weakening it. Legacy repair paths cannot replace an active MFA flow.
 
 Database restore executes a PostgreSQL closure of all active-MFA realms before
 Keycloak's first startup, preventing restored sessions from being served during

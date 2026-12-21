@@ -166,13 +166,6 @@ class PolicyTests(unittest.TestCase):
             self.assertIn('/roles/reader',text)
             self.assertNotIn('/roles/clientadm',text)
 
-    def test_active_mfa_refuses_certificate_flow_downgrade(self):
-        import idpcert
-        kc=Transport(); kc.realm['attributes']['ns8.mfa.mode']='password_totp'
-        with self.assertRaisesRegex(idpcert.CertificateError, 'central_mfa_active'):
-            idpcert.set_enabled(kc,'ad.test',True,'a'*64)
-        self.assertEqual(kc.writes,[])
-
     def test_lifecycle_reconciles_before_legacy_and_restore_marks_before_start(self):
         post=(ROOT/'imageroot/bin/keycloak-post-start').read_text()
         self.assertIn('idpmfa.reconcile',post)

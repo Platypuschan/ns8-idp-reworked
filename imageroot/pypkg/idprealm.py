@@ -20,7 +20,6 @@ import urllib.parse
 
 import agent
 import agent.ldapproxy
-import idpcert
 import idpsettings
 import kcadmin
 
@@ -244,8 +243,6 @@ def ensure_federation(kc, domain):
 
     _ensure_mapper(kc, domain, component["id"], GROUP_MAPPER_NAME, "group-ldap-mapper",
                    group_mapper_config(domain))
-    _ensure_mapper(kc, domain, component["id"], idpcert.ACCOUNT_MAPPER, "user-attribute-ldap-mapper",
-                   idpcert.account_state_mapper_config(config["vendor"] == ["ad"]))
 
 def _ensure_mapper(kc, domain, parent_id, name, provider_id, config):
     mapper_type = "org.keycloak.storage.ldap.mappers.LDAPStorageMapper"
