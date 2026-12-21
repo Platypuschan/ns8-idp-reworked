@@ -69,20 +69,25 @@ def _stale_route(route):
 
 
 def clean_route(route, instance):
-    """The route without the certificate option and its three headers."""
+    """The request that turns the certificate settings of a route off.
+
+    set-route merges a request over the stored route: absent keys keep their
+    stored value. So the option is sent as an explicit false (only if the proxy
+    reports it, a proxy without it must not receive an unknown field) and the
+    headers are sent as a whole, even when nothing is left of them. A proxy
+    without the option regenerates the route file from this request, which
+    drops its TLS option as well."""
     clean = copy.deepcopy(route)
-    clean.pop('client_certificates', None)
     clean['instance'] = instance
+    if 'client_certificates' in clean:
+        clean['client_certificates'] = False
     headers = clean.get('headers') or {}
     request = {k: v for k, v in (headers.get('request') or {}).items() if k not in ROUTE_HEADERS}
     if request:
         headers['request'] = request
     else:
         headers.pop('request', None)
-    if headers:
-        clean['headers'] = headers
-    else:
-        clean.pop('headers', None)
+    clean['headers'] = headers
     return clean
 
 

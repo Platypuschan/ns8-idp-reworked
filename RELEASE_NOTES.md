@@ -1,3 +1,7 @@
+# 0.1.4-rc.11 – Zertifikatsanmeldung entfernt: Routen-Aufräumen korrigiert
+
+- rc.10 räumte die Realm-Einstellungen auf, ließ aber die Routen (`client_certificates`, Zertifikats-Header, TLS-Option) stehen, weil Traefik `set-route` die gespeicherten Werte beibehält, wenn ein Feld fehlt. Jetzt wird die Option ausdrücklich auf `false` gesetzt und die Header werden vollständig ersetzt.
+
 # 0.1.4-rc.10 – Zertifikatsanmeldung entfernt
 
 - Die optionale Anmeldung mit Gerätezertifikat ist entfernt: Keycloak-Authenticator, Aktionen `get-certificates`/`alter-certificates`, Seite **Zertifikate** und der Traefik-Eintrag `client_certificates` fallen weg. Passwort-Anmeldung, zentrale MFA, Gruppenregeln und Anwendungsgeräte sind unverändert.
