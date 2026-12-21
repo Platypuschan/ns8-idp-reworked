@@ -91,6 +91,19 @@ def clean_route(route, instance):
     return clean
 
 
+def _own_route(instance):
+    """The route as configure-module writes it, for a route that get-route
+    cannot read: Traefik disables the routers of a hostname whose TLS options
+    disagree (the admin route was rewritten, the main one still names the
+    removed option), and get-route then returns nothing."""
+    if instance != os.environ['MODULE_ID'] or not os.environ.get('IDP_HOSTNAME'):
+        return None
+    return {'instance': instance, 'url': 'http://127.0.0.1:' + os.environ['TCP_PORT'],
+            'host': os.environ['IDP_HOSTNAME'], 'http2https': True,
+            'lets_encrypt': os.environ.get('IDP_LETS_ENCRYPT', '0') == '1',
+            'client_certificates': False, 'headers': {}}
+
+
 def remove_route_settings():
     """Rewrite the host routes of the module without the certificate option
     and headers, one after the other (set-route is not safe in parallel), then
@@ -99,10 +112,15 @@ def remove_route_settings():
     for suffix in ('', '-admin'):
         instance = os.environ['MODULE_ID'] + suffix
         route = agent.get_route(instance)
-        if not route or not _stale_route(route):
-            continue
-        response = agent.set_route({**clean_route(route, instance),
-                                    'lets_encrypt_check': False, 'lets_encrypt_cleanup': False},
+        if route:
+            if not _stale_route(route):
+                continue
+            request = clean_route(route, instance)
+        else:
+            request = _own_route(instance)
+            if request is None:
+                continue
+        response = agent.set_route({**request, 'lets_encrypt_check': False, 'lets_encrypt_cleanup': False},
                                    error_passthrough=False)
         if response['exit_code'] != 0:
             print(agent.SD_WARNING + f"Cannot remove the certificate settings of route {instance}: "

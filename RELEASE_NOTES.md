@@ -1,3 +1,7 @@
+# 0.1.4-rc.12 – Zertifikatsanmeldung entfernt: Aufräumen bei deaktivierter Route
+
+- Wurde Traefik vor dem IdP aktualisiert oder die Admin-Route zuerst umgeschrieben, deaktiviert Traefik die Haupt-Route wegen abweichender TLS-Optionen, und `get-route` liefert nichts. Das Aufräumen baut die Haupt-Route dann wie `configure-module` aus Hostname, Port und Let's-Encrypt-Einstellung neu auf, ohne Zertifikatsoptionen.
+
 # 0.1.4-rc.11 – Zertifikatsanmeldung entfernt: Routen-Aufräumen korrigiert
 
 - rc.10 räumte die Realm-Einstellungen auf, ließ aber die Routen (`client_certificates`, Zertifikats-Header, TLS-Option) stehen, weil Traefik `set-route` die gespeicherten Werte beibehält, wenn ein Feld fehlt. Jetzt wird die Option ausdrücklich auf `false` gesetzt und die Header werden vollständig ersetzt.
