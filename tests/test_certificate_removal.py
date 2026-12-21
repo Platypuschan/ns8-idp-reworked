@@ -136,7 +136,7 @@ class RouteTests(unittest.TestCase):
         os.chdir(self.tmp.name)
         self.addCleanup(os.chdir, self.cwd)
         Path('x509-proxy-secret').write_text('a' * 64)
-        self.env = patch.dict(os.environ, {'MODULE_ID': 'idp1'})
+        self.env = patch.dict(os.environ, {'MODULE_ID': 'idp1', 'IDP_HOSTNAME': 'sso.test', 'TCP_PORT': '1', 'IDP_LETS_ENCRYPT': '1'})
         self.env.start()
         self.addCleanup(self.env.stop)
 
@@ -175,6 +175,21 @@ class RouteTests(unittest.TestCase):
             route['headers']['request'] = {'X-NS8-X509-Proxy': 'a' * 64}
         load(self.agent).remove_route_settings()
         self.assertEqual(self.agent.routes['idp1']['headers'], {})
+
+    def test_unreadable_main_route_is_rebuilt_without_certificate_settings(self):
+        # get-route returns {} for a router Traefik disabled over conflicting TLS options
+        self.agent.routes['idp1'] = {}
+        self.assertTrue(load(self.agent).remove_route_settings())
+        main = next(w for w in self.agent.written if w['instance'] == 'idp1')
+        self.assertEqual((main['host'], main['lets_encrypt'], main['http2https'], main['url']),
+                         ('sso.test', True, True, 'http://127.0.0.1:1'))
+        self.assertIs(main['client_certificates'], False)
+        self.assertEqual(main['headers'], {})
+
+    def test_missing_admin_route_is_not_invented(self):
+        del self.agent.routes['idp1-admin']
+        load(self.agent).remove_route_settings()
+        self.assertEqual([w['instance'] for w in self.agent.written], ['idp1'])
 
     def test_clean_routes_are_not_rewritten(self):
         removal = load(self.agent)
