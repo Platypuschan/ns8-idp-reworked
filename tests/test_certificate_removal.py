@@ -21,6 +21,7 @@ class Agent(types.ModuleType):
         self.routes = {}
         self.written = []
         self.fail = set()
+        self.knows_option = True
 
     def get_route(self, instance):
         return copy.deepcopy(self.routes.get(instance, {}))
@@ -29,7 +30,15 @@ class Agent(types.ModuleType):
         self.written.append(copy.deepcopy(data))
         if data['instance'] in self.fail:
             return {'exit_code': 2, 'error': 'boom'}
-        self.routes[data['instance']] = {k: v for k, v in data.items() if not k.startswith('lets_encrypt_')}
+        # Like set-route/20writeconfig: the request is merged over the stored route,
+        # top-level keys replace, absent keys keep their stored value.
+        merged = self.routes.get(data['instance'], {})
+        merged.update({k: v for k, v in data.items() if not k.startswith('lets_encrypt_')})
+        if merged.get('client_certificates') is False and not self.knows_option:
+            raise AssertionError('proxy without the option must not receive it')
+        if not self.knows_option:
+            merged.pop('client_certificates', None)
+        self.routes[data['instance']] = merged
         return {'exit_code': 0}
 
 
@@ -135,12 +144,25 @@ class RouteTests(unittest.TestCase):
         self.assertTrue(load(self.agent).remove_route_settings())
         self.assertEqual([w['instance'] for w in self.agent.written], ['idp1', 'idp1-admin'])
         for route in self.agent.routes.values():
-            self.assertNotIn('client_certificates', route)
+            self.assertIs(route['client_certificates'], False)
             self.assertEqual(route['headers'], {'request': {'X-Keep': 'yes'}})
             self.assertEqual(route['host'], 'sso.test')
             self.assertIs(route['lets_encrypt'], True)
         self.assertEqual(self.agent.routes['idp1-admin']['path'], '/admin')
         self.assertFalse(Path('x509-proxy-secret').exists())
+
+    def test_option_is_switched_off_explicitly_because_set_route_keeps_stored_values(self):
+        load(self.agent).remove_route_settings()
+        self.assertTrue(all(w.get('client_certificates') is False for w in self.agent.written))
+
+    def test_proxy_without_the_option_is_never_sent_it(self):
+        self.agent.knows_option = False
+        for route in self.agent.routes.values():
+            del route['client_certificates']
+        self.assertTrue(load(self.agent).remove_route_settings())
+        self.assertTrue(all('client_certificates' not in w for w in self.agent.written))
+        for route in self.agent.routes.values():
+            self.assertEqual(route['headers'], {'request': {'X-Keep': 'yes'}})
 
     def test_headers_alone_mark_a_route_stale_for_a_proxy_without_the_option(self):
         del self.agent.routes['idp1']['client_certificates']
@@ -152,7 +174,7 @@ class RouteTests(unittest.TestCase):
         for route in self.agent.routes.values():
             route['headers']['request'] = {'X-NS8-X509-Proxy': 'a' * 64}
         load(self.agent).remove_route_settings()
-        self.assertNotIn('headers', self.agent.routes['idp1'])
+        self.assertEqual(self.agent.routes['idp1']['headers'], {})
 
     def test_clean_routes_are_not_rewritten(self):
         removal = load(self.agent)
