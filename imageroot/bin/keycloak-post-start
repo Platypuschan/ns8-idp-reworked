@@ -25,7 +25,7 @@ import agent
 import agent.ldapproxy
 import idpaccess
 import idpdevices
-import idpcert
+import idpcertremoval
 import idplegacy
 import idpguardian
 import idpmfa
@@ -66,7 +66,6 @@ with idprealm.realms_lock():
     user_domains = agent.ldapproxy.Ldapproxy().get_domains_list()
 
     kc = kcadmin.agent_client()
-    certificate_realms = []
     restore_pending = Path('mfa-restore-pending')
     for realm in kcadmin.managed_realms(kc, strict=restore_pending.exists()):
         idpdevices.ensure_account_theme(kc, realm)
@@ -98,8 +97,11 @@ with idprealm.realms_lock():
 
         print(f"Applying SMTP settings to realm {realm}", file=sys.stderr)
         kc.put(f"/{realm}", {"smtpServer": smtp_server})
-        if idpcert.enabled(kc.get('/' + idpcert.path(realm))):
-            certificate_realms.append(realm)
+        try:
+            # Releases up to 0.1.4-rc.9 had a device-certificate sign-in
+            idpcertremoval.remove_realm_settings(kc, realm, idprealm.LDAP_COMPONENT_NAME)
+        except Exception as ex:
+            print(agent.SD_WARNING + f"Cannot remove the certificate sign-in settings of realm {realm}: {ex}", file=sys.stderr)
 
     restore_pending.unlink(missing_ok=True)
     try:
@@ -107,17 +109,7 @@ with idprealm.realms_lock():
         idpdevices.sync_local_hosts(kc, rdb)
     except Exception as ex:
         print(agent.SD_WARNING + f"Cannot update the application-device bridge hosts: {ex}", file=sys.stderr)
-    if certificate_realms:
-        from idp_routes import certificate_transport
-        # Repair routes after restore/update and rebind a flow which a legacy
-        # cleanup may have reset. A missing proxy capability must not stop the
-        # other realms: get-certificates reports them as not operational.
-        try:
-            certificate_transport(True)
-            for realm in certificate_realms:
-                try:
-                    idpcert.set_enabled(kc, realm, True, idpcert.proxy_secret())
-                except idpcert.CertificateError as ex:
-                    print(agent.SD_WARNING + f"Certificate sign-in of realm {realm} is not operational: {ex}", file=sys.stderr)
-        except idpcert.CertificateError as ex:
-            print(agent.SD_WARNING + f"Certificate sign-in transport is not operational: {ex}", file=sys.stderr)
+    try:
+        idpcertremoval.remove_route_settings()
+    except Exception as ex:
+        print(agent.SD_WARNING + f"Cannot remove the certificate settings of the routes: {ex}", file=sys.stderr)

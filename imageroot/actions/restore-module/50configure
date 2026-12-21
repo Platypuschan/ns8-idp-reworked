@@ -19,7 +19,7 @@ renv = request["environment"]
 if not renv.get("IDP_HOSTNAME"):
     sys.exit(0)
 
-# Route, certificate transport and discovery belong to the new instance:
+# Route and discovery belong to the new instance:
 # configure-module recreates them. Keycloak starts at its last step and
 # keycloak-init creates a new ns8-agent secret.
 data = {

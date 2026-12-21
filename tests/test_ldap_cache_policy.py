@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import types
 import unittest
+from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / 'imageroot/pypkg'))
 
@@ -18,10 +19,11 @@ def load_idprealm(schema):
         get_domain=lambda d: dom, get_ldap_users_search_filter_clause=lambda d: '',
         get_ldap_groups_search_filter_clause=lambda d: '')
     kcadmin = types.ModuleType('kcadmin')
-    sys.modules.update({'agent': agent, 'agent.ldapproxy': ldap, 'kcadmin': kcadmin})
-    spec = importlib.util.spec_from_file_location('idprealm_cache_policy', ROOT / 'imageroot/pypkg/idprealm.py')
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    # Stubs only while idprealm is imported: they must not leak into other test modules
+    with patch.dict(sys.modules, {'agent': agent, 'agent.ldapproxy': ldap, 'kcadmin': kcadmin}):
+        spec = importlib.util.spec_from_file_location('idprealm_cache_policy', ROOT / 'imageroot/pypkg/idprealm.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
     return mod
 
 

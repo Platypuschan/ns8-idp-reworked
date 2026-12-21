@@ -8,13 +8,11 @@ import Status from "../views/Status.vue";
 import Settings from "../views/Settings.vue";
 import Access from "../views/Access.vue";
 import Mfa from "../views/Mfa.vue";
-import Certificates from "../views/Certificates.vue";
 
 Vue.use(VueRouter);
 
 const routes = [
   { path: "/mfa", name: "Mfa", component: Mfa },
-  { path: "/certificates", name: "Certificates", component: Certificates },
   {
     path: "/",
     name: "Status",

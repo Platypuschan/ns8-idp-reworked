@@ -13,6 +13,6 @@ Nutzerfreigabe 01.11.2026 (Chat): „merge pr, veröffentlich neue versionen zum
 
 Vaultwarden Reworked braucht weiterhin mindestens `idp-reworked:0.1.0-rc.4`; ein Wechsel seiner Pins auf rc.6 ist eine eigene Aufgabe. Die Pakete `idp-reworked` und `idp-reworked-keycloak` sind bereits öffentlich; neue Tags erben diese Sichtbarkeit.
 
-IdP-QEMU führt die Realm-, Gruppenregel-, Stamm-URL-, Zertifikats- und Entfernungs-Suite als Neuinstallation aus. Ein Update von 0.1.0-rc.5 prüft der Workflow nicht.
+IdP-QEMU führt die Realm-, Gruppenregel-, Stamm-URL- und Entfernungs-Suite als Neuinstallation aus. Ein Update von 0.1.0-rc.5 prüft der Workflow nicht.
 
 Die Release-Notizen sind keine Behauptung bereits abgeschlossener RC-Tests. Testberichte und lokale Prüfungen werden getrennt dokumentiert.

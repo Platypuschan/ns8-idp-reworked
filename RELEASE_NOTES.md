@@ -1,3 +1,9 @@
+# 0.1.4-rc.10 – Zertifikatsanmeldung entfernt
+
+- Die optionale Anmeldung mit Gerätezertifikat ist entfernt: Keycloak-Authenticator, Aktionen `get-certificates`/`alter-certificates`, Seite **Zertifikate** und der Traefik-Eintrag `client_certificates` fallen weg. Passwort-Anmeldung, zentrale MFA, Gruppenregeln und Anwendungsgeräte sind unverändert.
+- Beim Update (und beim Wiederherstellen einer älteren Sicherung) räumt der nächste Keycloak-Start auf: Realm-Attribute `ns8.x509.*` einschließlich registrierter Gerätezertifikate, den Browser-Flow „ns8 certificate browser“ (vorher zurück auf `browser`), den LDAP-Mapper `ns8-account-state`, die drei Zertifikats-Header der IdP-Routen, `client_certificates` an den Routen und die Datei `x509-proxy-secret`.
+- Wer die Funktion nutzt, sollte das Update zuerst auf dem IdP einspielen und danach Traefik (traefik-reworked ab 4.2.10 kennt `client_certificates` nicht mehr).
+
 # 0.1.4-rc.8 – Anwendungsgeräte: SSO-Sitzung beenden, neues Layout
 
 - Neuer Button **Widerrufen und SSO-Sitzung beenden**: widerruft das Gerät und beendet zusätzlich alle SSO-Sitzungen des Benutzers, damit z. B. die Webvault nicht sofort wieder stillschweigend angemeldet wird. Der Benutzer wird danach auch von der Kontoseite und anderen SSO-Anwendungen abgemeldet. Der bisherige Button **Widerrufen** bleibt unverändert. API: optionales boolesches `end_sso` im Widerrufs-Request; die Antwort enthält `sso_ended`.

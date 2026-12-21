@@ -20,7 +20,7 @@ behavior. Only `DEFAULTS` in `idpsettings.py` and `IDP_WELCOME_THEME` in
 `keycloak.service` hold this choice; an upstream build sets them to off.
 
 Not switchable, because they are optional already: client access rules and token
-lifespan (per client), certificate sign-in (per realm). Not switchable, because
+lifespan (per client). Not switchable, because
 they are fixes: realm lock, start budget, leader reads, Let's Encrypt on update.
 
 ## Failure behavior
@@ -31,5 +31,4 @@ access gate denies sign-ins without `LDAP_ONLY` either way. New rules are refuse
 in that state too, with the existing `ldap_group_mapper_not_found` error.
 
 `strict_client_uris` applies to new registrations and does not revoke endpoints
-of existing clients. A disabled restriction removes the `/admin` route, and
-`certificate_transport` then manages the host route alone.
+of existing clients. A disabled restriction removes the `/admin` route.
