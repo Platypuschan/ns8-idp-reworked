@@ -76,16 +76,6 @@ class GuardianTest {
         assertEquals(1,java.nio.file.Files.list(dir).filter(p -> p.toString().endsWith(".json")).count());
         assertEquals(EventType.LOGIN_ERROR,e.getType());assertEquals("invalid_user_credentials",e.getError());
     }
-    @Test void managedMfaWrappersRetainExactCredentialFailureSemantics() {
-        assertTrue(GuardianListener.eligible(event(EventType.LOGIN_ERROR,"invalid_user_credentials",null), "ns8-mfa-password"));
-        assertTrue(GuardianListener.eligible(event(EventType.LOGIN_ERROR,"user_not_found",null), "ns8-mfa-password"));
-        assertTrue(GuardianListener.eligible(event(EventType.LOGIN_ERROR,"invalid_user_credentials",null), "ns8-mfa-otp"));
-        assertFalse(GuardianListener.eligible(event(EventType.LOGIN_ERROR,"user_not_found",null), "ns8-mfa-otp"));
-        for (String provider : new String[]{"ns8-mfa-cookie", "ns8-mfa-proof", "pretend-ns8-mfa-otp"})
-            assertFalse(GuardianListener.eligible(event(EventType.LOGIN_ERROR,"invalid_user_credentials",null), provider));
-        for (EventType type : new EventType[]{EventType.LOGIN, EventType.UPDATE_TOTP_ERROR, EventType.CODE_TO_TOKEN_ERROR, EventType.REFRESH_TOKEN_ERROR})
-            assertFalse(GuardianListener.eligible(event(type,"invalid_user_credentials",null), "ns8-mfa-otp"));
-    }
     @Test void actualBrowserEventWithoutInventedCredentialDetail() {
         assertTrue(GuardianListener.eligible(event(EventType.LOGIN_ERROR,"invalid_user_credentials",null), "auth-username-password-form"));
         assertTrue(GuardianListener.eligible(event(EventType.LOGIN_ERROR,"user_not_found",null), "auth-username-password-form"));

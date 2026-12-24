@@ -67,6 +67,9 @@ def action_worker(script, lockfile, pipe):
     removal.remove_realm_settings=lambda *a:False
     removal.remove_route_settings=lambda:True
     sys.modules['idpcertremoval']=removal
+    mfaremoval=types.ModuleType('idpmfaremoval')
+    mfaremoval.remove_realm_settings=lambda *a:False
+    sys.modules['idpmfaremoval']=mfaremoval
     devices=types.ModuleType('idpdevices')
     devices.ensure_account_theme=lambda *a:None
     devices.sync_local_hosts=lambda *a:None

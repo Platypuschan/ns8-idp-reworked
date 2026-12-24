@@ -22,7 +22,7 @@ class RestoreInventory(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.state = Path(self.tmp.name)
-        self.marker = self.state / 'mfa-restore-pending'
+        self.marker = self.state / 'restore-pending'
         self.agent = types.ModuleType('agent')
         self.tasks = types.ModuleType('agent.tasks')
         self.tasks.run = Mock(return_value={'exit_code': 0})
@@ -36,13 +36,11 @@ class RestoreInventory(unittest.TestCase):
         self.agent.ldapproxy = self.ldap
         self.realm = types.ModuleType('idprealm')
         self.realm.realms_lock = contextlib.nullcontext
-        self.mfa = types.ModuleType('idpmfa')
-        self.mfa.restore_epoch = Mock()
-        self.mfa.reconcile = Mock()
-        self.mfa.get_policy = Mock()
+        self.removal = types.ModuleType('idpmfaremoval')
+        self.removal.remove_realm_settings = Mock()
         self.modules = {'agent': self.agent, 'agent.tasks': self.tasks,
                         'agent.ldapproxy': self.ldap, 'idprealm': self.realm,
-                        'idpmfa': self.mfa}
+                        'idpmfaremoval': self.removal}
         for name in ('idpaccess', 'idpcertremoval', 'idplegacy', 'idpguardian'):
             self.modules[name] = types.ModuleType(name)
         spec = importlib.util.spec_from_file_location('kcadmin', IMAGE / 'pypkg/kcadmin.py')
@@ -80,8 +78,7 @@ class RestoreInventory(unittest.TestCase):
         self.assertIs(caught.exception, error)
         self.assertTrue(self.marker.exists())
         self.assertFalse(self.closed_realm['enabled'])
-        self.mfa.restore_epoch.assert_not_called()
-        self.mfa.reconcile.assert_not_called()
+        self.removal.remove_realm_settings.assert_not_called()
         self.kc.put.assert_not_called()
 
     def test_restore_completion_denies_actual_inventory_403(self):
@@ -90,7 +87,6 @@ class RestoreInventory(unittest.TestCase):
         with self.assertRaises(self.admin.KeycloakError) as caught:
             self.run_script('actions/restore-module/50configure')
         self.assertIs(caught.exception, error)
-        self.mfa.get_policy.assert_not_called()
         self.kc.put.assert_not_called()
 
     def test_strict_helper_propagates_403_but_legacy_default_remains_empty(self):
@@ -111,17 +107,14 @@ class RestoreInventory(unittest.TestCase):
                         self.marker.touch()
                     self.run_script(script)
                     self.assertFalse(self.marker.exists())
-                    self.mfa.restore_epoch.assert_not_called()
-                    self.mfa.reconcile.assert_not_called()
-                    self.mfa.get_policy.assert_not_called()
+                    self.removal.remove_realm_settings.assert_not_called()
                     self.kc.put.assert_not_called()
 
     def test_ordinary_start_keeps_legacy_forbidden_empty_semantics(self):
         self.kc.get.side_effect = self.admin.KeycloakError('GET', '/admin/realms', 403, 'Forbidden')
         self.run_script('bin/keycloak-post-start')
         self.assertFalse(self.marker.exists())
-        self.mfa.restore_epoch.assert_not_called()
-        self.mfa.reconcile.assert_not_called()
+        self.removal.remove_realm_settings.assert_not_called()
 
     def test_server_and_network_inventory_failures_are_denied_by_both_scripts(self):
         errors = (self.admin.KeycloakError('GET', '/admin/realms', 500, 'Server error'),
@@ -138,8 +131,7 @@ class RestoreInventory(unittest.TestCase):
                     self.assertIs(caught.exception, error)
                     self.assertEqual(self.marker.exists(), script == 'bin/keycloak-post-start')
                     self.assertFalse(self.closed_realm['enabled'])
-                    self.mfa.restore_epoch.assert_not_called()
-                    self.mfa.reconcile.assert_not_called()
+                    self.removal.remove_realm_settings.assert_not_called()
                     self.kc.put.assert_not_called()
 
     def test_strict_helper_filters_master_after_successful_inventory_read(self):

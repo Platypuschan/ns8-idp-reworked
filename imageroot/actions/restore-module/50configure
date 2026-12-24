@@ -38,16 +38,14 @@ agent.assert_exp(result["exit_code"] == 0, "The configure-module subtask failed!
 # restored database is not complete until that job has consumed its marker.
 # Acquire the lock only AFTER configure: post-start needs it to finish.
 from pathlib import Path
-import idpmfa
 import idprealm
 import kcadmin
 
 with idprealm.realms_lock():
-    agent.assert_exp(not Path('mfa-restore-pending').exists(),
-                     "MFA restore reconciliation is incomplete!")
+    agent.assert_exp(not Path('restore-pending').exists(),
+                     "Restore reconciliation is incomplete!")
     kc = kcadmin.agent_client()
     for domain in kcadmin.managed_realms(kc, strict=True):
-        policy = idpmfa.get_policy(kc, domain)
-        agent.assert_exp(not policy['issues'] and
-                         (policy['mode'] == 'off' or policy['operational']),
-                         "Restored MFA policy is not operational!")
+        attributes = kc.get('/' + domain).get('attributes') or {}
+        agent.assert_exp(not any(key.startswith('ns8.mfa.') for key in attributes),
+                         "The central MFA of a restored realm was not removed!")

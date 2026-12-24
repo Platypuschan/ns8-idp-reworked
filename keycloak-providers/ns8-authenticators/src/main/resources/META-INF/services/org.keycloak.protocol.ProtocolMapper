@@ -1,2 +1,1 @@
 org.nethserver.keycloak.access.GroupTokenGate
-org.nethserver.keycloak.mfa.TokenGate

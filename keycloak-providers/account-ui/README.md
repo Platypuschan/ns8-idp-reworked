@@ -22,7 +22,7 @@ podman build -t localhost/ns8-app-devices:20261206 keycloak-providers
 - Credential: lowercase hex HMAC-SHA256 with client secret as UTF-8 key and literal UTF-8 message `ns8-app-devices-v1`; sent only as `X-NS8-Devices`. OIDC tokens, cookies and admin credentials never reach the bridge.
 - Server-verified token issuer and current user ID form the bridge identity, never request-body identity. Bridge JSON is whitelisted to registered device metadata; internal errors and raw URLs are not returned.
 - At most 32 apps, a 10-second aggregate list deadline, at most 3 seconds per whole reply, a 2-second connect timeout, no redirects/ambient proxies, and a 256-KiB reply limit even without Content-Length. Invalid/oversized/truncated replies mark that app unavailable. Revoke requires an explicit matching acknowledgement; missing/foreign devices are 404. Responses are no-store.
-- Device revocation does not send user-wide logout notifications or change MFA policy, token claims or SSO lifetimes.
+- Device revocation does not send user-wide logout notifications or change token claims or SSO lifetimes.
 
 ## Verification
 

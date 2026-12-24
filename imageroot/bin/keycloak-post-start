@@ -28,7 +28,7 @@ import idpdevices
 import idpcertremoval
 import idplegacy
 import idpguardian
-import idpmfa
+import idpmfaremoval
 from pathlib import Path
 import idprealm
 import kcadmin
@@ -66,12 +66,13 @@ with idprealm.realms_lock():
     user_domains = agent.ldapproxy.Ldapproxy().get_domains_list()
 
     kc = kcadmin.agent_client()
-    restore_pending = Path('mfa-restore-pending')
+    restore_pending = Path('restore-pending')
     for realm in kcadmin.managed_realms(kc, strict=restore_pending.exists()):
         idpdevices.ensure_account_theme(kc, realm)
-        if restore_pending.exists():
-            idpmfa.restore_epoch(kc, realm)
-        idpmfa.reconcile(kc, realm)
+        # Releases up to 0.1.4-rc.12 had a central password + TOTP MFA. A
+        # failure leaves the realm closed: do not serve it with a half-removed
+        # login flow.
+        idpmfaremoval.remove_realm_settings(kc, realm)
         idpguardian.reconcile_configured(kc, realm)
         if realm in user_domains:
             try:

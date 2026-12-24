@@ -233,19 +233,6 @@ class GuardianProtocol(unittest.TestCase):
         self.assertEqual(sorted(seen,key=lambda e:e['id']),sorted(before,key=lambda e:e['id']))
         self.assertEqual(self.files(),[])
 
-    def test_07_managed_production_password_and_totp_failures_are_reported(self):
-        spec=importlib.util.spec_from_file_location('managed_mfa_protocol',ROOT/'tests/mfa/run.py')
-        protocol=importlib.util.module_from_spec(spec);spec.loader.exec_module(protocol)
-        client=self.kc.find_client('guardian.test','fixture')
-        self.kc.put('/guardian.test/clients/'+client['id'],{'directAccessGrantsEnabled':False})
-        policy=protocol.install_managed_mfa(self.kc,'guardian.test')
-        self.assertTrue(policy['operational'])
-        self.enabled(True)
-        before=len(self.files())
-        self.login('fixture-user','wrong-managed-password')
-        self.assertEqual(len(self.files()),before+1,'managed password wrapper must report real credential failure')
-        self.assert_browser_totp_events('fixture-managed-otp')
-
 if __name__=='__main__':
     # Secret-bearing library assertion details are intentionally not printed.
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(GuardianProtocol)

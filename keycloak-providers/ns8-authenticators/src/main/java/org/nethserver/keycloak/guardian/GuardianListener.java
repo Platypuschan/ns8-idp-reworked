@@ -24,10 +24,9 @@ public final class GuardianListener implements EventListenerProvider {
     static boolean eligible(Event event, String authenticator) {
         return event.getType() == EventType.LOGIN_ERROR
             && (("invalid_user_credentials".equals(event.getError())
-                    && ("auth-otp-form".equals(authenticator) || "ns8-mfa-otp".equals(authenticator)))
+                    && "auth-otp-form".equals(authenticator))
                 || (("invalid_user_credentials".equals(event.getError()) || "user_not_found".equals(event.getError()))
-                    && ("auth-username-password-form".equals(authenticator) || "auth-password-form".equals(authenticator)
-                        || "ns8-mfa-password".equals(authenticator))));
+                    && ("auth-username-password-form".equals(authenticator) || "auth-password-form".equals(authenticator))));
     }
     void queue(Event event, String authenticator) {
         if(eligible(event,authenticator)) transaction.addEvent(event.clone());
