@@ -1,3 +1,9 @@
+# 0.1.4-rc.13 – Zentrale MFA entfernt
+
+- Die zentrale Passwort-+-TOTP-Anmeldung (MFA) ist entfernt. Zwei-Faktor-Anmeldung gehört in die jeweilige Anwendung (z. B. Gitea, Vaultwarden) und wird dort vom Benutzer selbst aktiviert. Weg fallen: Keycloak-Authenticatoren und Token-Gate, die Aktionen `get-mfa-policy`/`alter-mfa-policy`/`get-mfa-users`/`reset-user-mfa`, die Seite **MFA**, das Feld `mfa` in `get-client-access` und die zugehörigen Rollenfreigaben.
+- Beim Update (und beim Wiederherstellen einer älteren Sicherung) räumt der nächste Keycloak-Start auf: Realm-Attribute `ns8.mfa.*`, die Anmeldeabläufe „ns8 password totp v1“ und „ns8 mfa forms v1“ (vorher zurück auf `browser`), die Required Action „ns8-mfa-completion“, die Token-Gate-Mapper aller Clients sowie die TOTP-Zugangsdaten und offenen TOTP-Einrichtungen der Benutzer. Der Realm bleibt dabei geschlossen und wird erst nach vollständigem Aufräumen wieder geöffnet.
+- Reihenfolge: Anwendungen, die die zentrale MFA verlangen (Gitea `central_auth=idp_mfa`), vorher auf ihre eigene Anmeldung umstellen, sonst ist deren SSO danach blockiert.
+
 # 0.1.4-rc.12 – Zertifikatsanmeldung entfernt: Aufräumen bei deaktivierter Route
 
 - Wurde Traefik vor dem IdP aktualisiert oder die Admin-Route zuerst umgeschrieben, deaktiviert Traefik die Haupt-Route wegen abweichender TLS-Optionen, und `get-route` liefert nichts. Das Aufräumen baut die Haupt-Route dann wie `configure-module` aus Hostname, Port und Let's-Encrypt-Einstellung neu auf, ohne Zertifikatsoptionen.

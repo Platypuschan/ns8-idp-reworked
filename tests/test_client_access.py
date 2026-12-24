@@ -76,9 +76,7 @@ class ClientAccessTests(unittest.TestCase):
         self.assertTrue(state['enforced'])
         self.assertFalse(state['enabled'])
         self.assertNotIn('live', state)
-        self.assertEqual(state['mfa']['mode'], 'off')
-        self.assertFalse(state['mfa']['operational'])
-        self.assertIsNone(state['mfa']['claim_value'])
+        self.assertNotIn('mfa', state)
 
     def test_module_cannot_select_another_client(self):
         with self.assertRaisesRegex(ValueError, 'client_id_not_allowed'):

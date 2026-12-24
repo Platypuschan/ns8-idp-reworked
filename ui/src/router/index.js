@@ -7,12 +7,10 @@ import VueRouter from "vue-router";
 import Status from "../views/Status.vue";
 import Settings from "../views/Settings.vue";
 import Access from "../views/Access.vue";
-import Mfa from "../views/Mfa.vue";
 
 Vue.use(VueRouter);
 
 const routes = [
-  { path: "/mfa", name: "Mfa", component: Mfa },
   {
     path: "/",
     name: "Status",

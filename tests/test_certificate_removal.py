@@ -209,7 +209,7 @@ class RouteTests(unittest.TestCase):
 
 class WiringTests(unittest.TestCase):
     def test_nothing_of_the_feature_remains_in_the_module(self):
-        for path in ('imageroot/pypkg/idp_routes.py', 'imageroot/pypkg/idprealm.py', 'imageroot/pypkg/idpmfa.py',
+        for path in ('imageroot/pypkg/idp_routes.py', 'imageroot/pypkg/idprealm.py',
                      'imageroot/actions/configure-module/20route', 'imageroot/update-module.d/70admin'):
             text = (ROOT / path).read_text()
             self.assertNotIn('idpcert.', text, path)

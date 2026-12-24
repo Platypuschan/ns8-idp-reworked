@@ -208,21 +208,18 @@ print(json.dumps({{"calls": calls, "code": code}}))
 
 
 class RestoreCompletion(unittest.TestCase):
-    """Real restore action and policy reader; only NS8/REST seams are fixtures."""
+    """Real restore action and realm-list reader; only NS8/REST seams are fixtures."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.state = Path(self.tmp.name)
-        self.marker = self.state / 'mfa-restore-pending'
+        self.marker = self.state / 'restore-pending'
         self.locked = False
         self.events = []
         self.kc = types.SimpleNamespace(get=self.get)
         self.representations = {'': [{'realm': 'master'}, {'realm': 'ad.test'}],
-                                '/ad.test': {'realm': 'ad.test', 'enabled': False,
-                                    'attributes': {'ns8.mfa.mode': 'password_totp',
-                                                   'ns8.mfa.epoch': 'old-epoch',
-                                                   'ns8.mfa.state': 'pending'}}}
+                                '/ad.test': {'realm': 'ad.test', 'enabled': True, 'attributes': {}}}
 
     def get(self, path, params=None):
         self.assertTrue(self.locked, 'completion reads must hold realms lock')
@@ -255,16 +252,14 @@ class RestoreCompletion(unittest.TestCase):
         agent.assert_exp = assert_exp
         realm = types.ModuleType('idprealm')
         realm.realms_lock = self.lock
-        # Load the actual Admin REST realm-list implementation and policy reader.
         modules = {'agent': agent, 'agent.tasks': tasks, 'idprealm': realm}
         with patch.dict(sys.modules, modules), patch.object(sys, 'path', [str(IMAGEROOT / 'pypkg'), *sys.path]):
-            for name in ('kcadmin', 'idpmfa'):
-                spec = importlib.util.spec_from_file_location(name, IMAGEROOT / 'pypkg' / (name + '.py'))
-                module = importlib.util.module_from_spec(spec)
-                modules[name] = module
-                with patch.dict(sys.modules, modules):
-                    spec.loader.exec_module(module)
-            modules['kcadmin'].agent_client = lambda: self.kc
+            spec = importlib.util.spec_from_file_location('kcadmin', IMAGEROOT / 'pypkg/kcadmin.py')
+            module = importlib.util.module_from_spec(spec)
+            modules['kcadmin'] = module
+            with patch.dict(sys.modules, modules):
+                spec.loader.exec_module(module)
+            module.agent_client = lambda: self.kc
             old_cwd = os.getcwd()
             try:
                 os.chdir(self.state)
@@ -278,82 +273,38 @@ class RestoreCompletion(unittest.TestCase):
             finally:
                 os.chdir(old_cwd)
 
-    def ready_policy(self):
-        """Representations consumed by the real idpmfa.get_policy, not a result mock."""
-        self.representations['/ad.test'].update(enabled=True, browserFlow='ns8 password totp v1')
-        self.representations['/ad.test']['attributes'].update({
-            'ns8.mfa.state': 'ready', 'ns8.mfa.epoch': 'new-epoch', 'ns8.mfa.revision': '2'})
-        self.representations.update({
-            '/ad.test/authentication/flows/ns8%20password%20totp%20v1/executions': [
-                {'providerId': 'ns8-mfa-cookie', 'requirement': 'ALTERNATIVE', 'level': 0},
-                {'displayName': 'ns8 mfa forms v1', 'authenticationFlow': True,
-                 'requirement': 'ALTERNATIVE', 'level': 0}],
-            '/ad.test/authentication/flows/ns8%20mfa%20forms%20v1/executions': [
-                {'providerId': provider, 'requirement': 'REQUIRED'} for provider in
-                ('ns8-mfa-password', 'ns8-mfa-otp', 'ns8-mfa-proof')],
-            '/ad.test/identity-provider/instances': [],
-            '/ad.test/authentication/required-actions': [{'providerId': 'ns8-mfa-completion', 'enabled': True}],
-            '/ad.test/clients': [{'id': 'client-1', 'protocol': 'openid-connect', 'enabled': True}],
-            '/ad.test/clients/client-1/protocol-mappers/models': [{'protocolMapper': 'ns8-mfa-token-gate'}]})
-
-    def test_completed_restore_succeeds_without_any_mutation(self):
-        self.ready_policy()
+    def test_clean_restore_succeeds_without_any_mutation(self):
         before = copy.deepcopy(self.representations)
         self.assertEqual(self.run_action(), 0)
         self.assertEqual(self.representations, before)
-        self.assertFalse(self.marker.exists())
         self.assertEqual(self.events[:2], ['configure', 'lock'])
         self.assertEqual(self.events[-1], 'unlock')
         self.assertNotIn(('get', '/master'), self.events)
         self.assertEqual(self.events.count('configure'), 1)
 
-    def test_pending_marker_blocks_even_if_active_policy_looks_ready(self):
-        self.ready_policy()
+    def test_pending_marker_blocks_restore(self):
         self.marker.touch()
         self.assertNotEqual(self.run_action(), 0)
-        self.assertTrue(self.marker.exists())
+        self.assertTrue(self.marker.exists(), 'verification must never consume the pending marker')
         self.assertEqual(self.events, ['configure', 'lock', 'unlock'])
 
-    def test_default_off_and_empty_inventory_remain_supported(self):
-        for inventory in ([{'realm': 'master'}, {'realm': 'ad.test'}], [{'realm': 'master'}]):
-            with self.subTest(inventory=inventory):
-                self.representations[''] = inventory
-                self.representations['/ad.test'] = {'realm': 'ad.test', 'enabled': True, 'attributes': {}}
-                self.assertEqual(self.run_action(), 0)
+    def test_empty_inventory_remains_supported(self):
+        self.representations[''] = [{'realm': 'master'}]
+        self.assertEqual(self.run_action(), 0)
 
-    def test_each_managed_realm_must_be_readable_and_complete(self):
-        self.ready_policy()
-        self.representations[''].append({'realm': 'other.test'})
-        self.representations['/other.test'] = {'realm': 'other.test', 'enabled': False,
-            'attributes': {'ns8.mfa.mode': 'off', 'ns8.mfa.state': 'pending'}}
-        self.assertNotEqual(self.run_action(), 0)
-        self.assertIn(('get', '/other.test'), self.events)
-
-    def test_active_policy_rejects_all_operational_failures_without_repair(self):
-        self.ready_policy()
-        ready = copy.deepcopy(self.representations)
-        changes = [
-            ('closed', lambda r: r['/ad.test'].update(enabled=False)),
-            ('pending', lambda r: r['/ad.test']['attributes'].update({'ns8.mfa.state': 'pending'})),
-            ('no_epoch', lambda r: r['/ad.test']['attributes'].pop('ns8.mfa.epoch')),
-            ('unknown_mode', lambda r: r['/ad.test']['attributes'].update({'ns8.mfa.mode': 'unknown'})),
-            ('bad_revision', lambda r: r['/ad.test']['attributes'].update({'ns8.mfa.revision': 'bad'})),
-            ('weak_browser', lambda r: r['/ad.test'].update(browserFlow='browser')),
-            ('weak_flow', lambda r: r.__setitem__('/ad.test/authentication/flows/ns8%20mfa%20forms%20v1/executions', [])),
-            ('no_completion', lambda r: r.__setitem__('/ad.test/authentication/required-actions', [])),
-            ('no_gate', lambda r: r.__setitem__('/ad.test/clients/client-1/protocol-mappers/models', [])),
-            ('broker', lambda r: r.__setitem__('/ad.test/identity-provider/instances', [{'alias': 'external'}])),
-            ('unsupported_grant', lambda r: r['/ad.test/clients'][0].update(directAccessGrantsEnabled=True)),
-            ('unreadable_enforcement', lambda r: r.pop('/ad.test/clients')),
-        ]
-        for name, change in changes:
-            with self.subTest(name=name):
-                self.representations = copy.deepcopy(ready)
-                change(self.representations)
+    def test_restored_central_mfa_that_was_not_removed_fails_the_restore(self):
+        for mode in ('off', 'password_totp'):
+            with self.subTest(mode=mode):
+                self.representations['/ad.test']['attributes'] = {'ns8.mfa.mode': mode}
                 before = copy.deepcopy(self.representations)
                 self.assertNotEqual(self.run_action(), 0)
-                self.assertEqual(self.representations, before)
-                self.assertFalse(self.marker.exists())
+                self.assertEqual(self.representations, before, 'verification must not repair realms')
+
+    def test_each_managed_realm_is_checked(self):
+        self.representations[''].append({'realm': 'other.test'})
+        self.representations['/other.test'] = {'realm': 'other.test', 'attributes': {'ns8.mfa.state': 'pending'}}
+        self.assertNotEqual(self.run_action(), 0)
+        self.assertIn(('get', '/other.test'), self.events)
 
     def test_unreadable_inventory_or_realm_never_reports_success(self):
         for endpoint in ('', '/ad.test'):
@@ -365,22 +316,6 @@ class RestoreCompletion(unittest.TestCase):
                 finally:
                     self.representations[endpoint] = saved
                 self.assertFalse(self.locked)
-
-    def test_consumed_marker_cannot_hide_incomplete_mfa_policy(self):
-        before = copy.deepcopy(self.representations)
-        self.assertNotEqual(self.run_action(), 0, 'marker absence alone is not operational MFA')
-        self.assertFalse(self.marker.exists())
-        self.assertEqual(self.representations, before)
-        self.assertEqual(self.events[0:2], ['configure', 'lock'])
-        self.assertIn(('get', '/ad.test'), self.events)
-
-    def test_successful_configure_cannot_hide_pending_epoch_and_revocation(self):
-        self.marker.touch()
-        before = copy.deepcopy(self.representations)
-        self.assertNotEqual(self.run_action(), 0, 'restore must fail while post-start completion is pending')
-        self.assertTrue(self.marker.exists(), 'verification must never consume the pending marker')
-        self.assertEqual(self.representations, before, 'verification must not repair or reopen realms')
-        self.assertEqual(self.events, ['configure', 'lock', 'unlock'])
 
 
 class RestorePythonSteps(unittest.TestCase):

@@ -1,0 +1,5 @@
+#!/usr/bin/env python3
+# Durable marker precedes database restore and the first Keycloak start. The
+# post-start job removes it after it has cleaned every restored realm.
+from pathlib import Path
+Path('restore-pending').touch(mode=0o600)
