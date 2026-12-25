@@ -1,4 +1,4 @@
-"""kc-admin-api scope of the ns8-agent client (Keycloak 26.8.2 admin API audience)."""
+"""kc-admin-api scope of the ns8-agent client (Keycloak 26.8.3 admin API audience)."""
 import json
 import os
 import sys

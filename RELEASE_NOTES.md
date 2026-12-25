@@ -1,3 +1,7 @@
+# 0.1.4-rc.14 – Keycloak 26.8.3 und UI-Abhängigkeiten
+
+- Keycloak 26.8.2 → 26.8.3 (Laufzeit-Image, Provider-Abhängigkeiten, Account-Konsole mit neu geprüfter Archiv-Prüfsumme), `@carbon/icons-vue` 10.143.0, `core-js` 3.52.0.
+
 # 0.1.4-rc.13 – Zentrale MFA entfernt
 
 - Die zentrale Passwort-+-TOTP-Anmeldung (MFA) ist entfernt. Zwei-Faktor-Anmeldung gehört in die jeweilige Anwendung (z. B. Gitea, Vaultwarden) und wird dort vom Benutzer selbst aktiviert. Weg fallen: Keycloak-Authenticatoren und Token-Gate, die Aktionen `get-mfa-policy`/`alter-mfa-policy`/`get-mfa-users`/`reset-user-mfa`, die Seite **MFA**, das Feld `mfa` in `get-client-access` und die zugehörigen Rollenfreigaben.

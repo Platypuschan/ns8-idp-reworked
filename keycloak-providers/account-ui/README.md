@@ -4,9 +4,9 @@ The account theme is **`ns8`**, inheriting `keycloak.v3`. It adds the `content/n
 
 ## Why rebuild the native console?
 
-Keycloak 26.8.2's dynamic ContentComponent loads a default React component **without props**. Its import map exports React, not `useEnvironment`. A separately bundled `@keycloak/keycloak-ui-shared` has a separate context and cannot access the native adapter safely.
+Keycloak 26.8.3's dynamic ContentComponent loads a default React component **without props**. Its import map exports React, not `useEnvironment`. A separately bundled `@keycloak/keycloak-ui-shared` has a separate context and cannot access the native adapter safely.
 
-`build-account.mjs` therefore verifies the SHA-256 of the exact 26.8.2 upstream archive, retains its frozen pnpm lockfile, and adds one explicitly recognized content-module import to the native bundle. `ApplicationDevices.tsx` imports the same `useEnvironment` as stock account routes. No token globals, cookie authentication, guessed window state or second OIDC adapter are used. The existing account template/vendor imports remain inherited; the generated Vite manifest and assets are packaged in the provider jar. Build-time Kiota uses invariant globalization because the slim Node image lacks ICU. Production source maps are omitted.
+`build-account.mjs` therefore verifies the SHA-256 of the exact 26.8.3 upstream archive, retains its frozen pnpm lockfile, and adds one explicitly recognized content-module import to the native bundle. `ApplicationDevices.tsx` imports the same `useEnvironment` as stock account routes. No token globals, cookie authentication, guessed window state or second OIDC adapter are used. The existing account template/vendor imports remain inherited; the generated Vite manifest and assets are packaged in the provider jar. Build-time Kiota uses invariant globalization because the slim Node image lacks ICU. Production source maps are omitted.
 
 Build the **full Containerfile**; standalone Maven packaging runs Java tests but does not generate account assets:
 
