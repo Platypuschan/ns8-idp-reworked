@@ -12,7 +12,7 @@ from cryptography.x509.oid import NameOID
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-IMAGE = os.environ.get("IMAGE", "quay.io/keycloak/keycloak:26.8.2-0")
+IMAGE = os.environ.get("IMAGE", "quay.io/keycloak/keycloak:26.8.3-0")
 with socket.socket() as _port_socket:
     _port_socket.bind(('127.0.0.1', 0))
     PORT = _port_socket.getsockname()[1]
