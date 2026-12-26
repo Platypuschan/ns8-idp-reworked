@@ -1,3 +1,7 @@
+# 0.1.4-rc.15 – UI-Abhängigkeiten
+
+- Sicherheits-Updates der Build-Abhängigkeiten der Verwaltungsoberfläche: `tar` 8.1.12, `undici` 6.29.1, `immutable` 5.1.8, `loader-utils` 1.4.2, `minimist`, `json5`, `semver`, `postcss`, `nanoid`, `source-map-js`, `postcss-selector-parser`. Keine Laufzeitänderung des Moduls. `vue` und `vue-i18n` bleiben: die Korrekturen gibt es nur für Vue 3.
+
 # 0.1.4-rc.14 – Keycloak 26.8.3 und UI-Abhängigkeiten
 
 - Keycloak 26.8.2 → 26.8.3 (Laufzeit-Image, Provider-Abhängigkeiten, Account-Konsole mit neu geprüfter Archiv-Prüfsumme), `@carbon/icons-vue` 10.143.0, `core-js` 3.52.0.
