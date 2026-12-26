@@ -1,3 +1,7 @@
+# 0.1.4-rc.18 – Build-Abhängigkeiten
+
+- Node.js 26.15.1, Maven 3.10.3 (Build-Images), `tar` 8.2.1 und `axios` 1.23.0 (UI-Build), Renovate-Runner 45.54.4 in der CI. Keine Laufzeitänderung des Moduls.
+
 # 0.1.4-rc.17 – Keycloak 26.8.4
 
 - Keycloak 26.8.3 → 26.8.4 (Laufzeit-Image, Provider-Abhängigkeiten, Account-Konsole mit neu geprüfter Archiv-Prüfsumme).
