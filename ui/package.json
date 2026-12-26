@@ -55,7 +55,7 @@
     "loader-utils@npm:^1.4.0": "npm:loader-utils@1.4.2",
     "json5@npm:^1.0.1": "npm:json5@1.0.2",
     "minimist@npm:^1.2.0": "npm:minimist@1.2.8",
-    "nanoid@npm:^3.3.11": "npm:nanoid@3.3.18",
+    "nanoid@npm:^3.3.11": "npm:nanoid@3.3.20",
     "postcss-selector-parser@npm:^6.0.0": "npm:postcss-selector-parser@6.1.6",
     "postcss-selector-parser@npm:^6.0.2": "npm:postcss-selector-parser@6.1.6",
     "postcss@npm:^8.4.14": "npm:postcss@8.5.23",
