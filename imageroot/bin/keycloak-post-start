@@ -10,8 +10,7 @@
 # realm managed by the module. It runs after every Keycloak start, and
 # when such settings change, because events can be lost:
 #
-# - the LDAP federation follows the user domain settings, and federated
-#   IdPs of earlier versions are removed;
+# - the LDAP federation follows the user domain settings;
 # - a module client exists only while the module is bound to the user
 #   domain of the realm;
 # - the SMTP settings follow the node smarthost;
@@ -24,11 +23,7 @@ import sys
 import agent
 import agent.ldapproxy
 import idpaccess
-import idpdevices
-import idpcertremoval
-import idplegacy
 import idpguardian
-import idpmfaremoval
 from pathlib import Path
 import idprealm
 import kcadmin
@@ -68,21 +63,13 @@ with idprealm.realms_lock():
     kc = kcadmin.agent_client()
     restore_pending = Path('restore-pending')
     for realm in kcadmin.managed_realms(kc, strict=restore_pending.exists()):
-        idpdevices.ensure_account_theme(kc, realm)
-        # Releases up to 0.1.4-rc.12 had a central password + TOTP MFA. A
-        # failure leaves the realm closed: do not serve it with a half-removed
-        # login flow.
-        idpmfaremoval.remove_realm_settings(kc, realm)
+        # The account console theme of earlier versions (application devices)
+        # no longer exists: use the stock console again.
+        if kc.get('/' + realm).get('accountTheme') == 'ns8':
+            kc.put('/' + realm, {'accountTheme': 'keycloak.v3'})
         idpguardian.reconcile_configured(kc, realm)
         if realm in user_domains:
-            try:
-                # Realms of earlier versions may still have federated IdPs
-                idplegacy.remove_federated_idps(kc, realm, idprealm.LDAP_COMPONENT_NAME, idprealm.ensure_federation)
-            except Exception as ex:
-                # Try again at the next start; the other realms and settings
-                # are still applied
-                print(agent.SD_WARNING + f"Cannot remove the federated IdPs of realm {realm}: {ex}", file=sys.stderr)
-                idprealm.ensure_federation(kc, realm)
+            idprealm.ensure_federation(kc, realm)
         else:
             print(agent.SD_WARNING + f"User domain {realm} not found: the LDAP federation of its realm is not updated", file=sys.stderr)
 
@@ -98,19 +85,5 @@ with idprealm.realms_lock():
 
         print(f"Applying SMTP settings to realm {realm}", file=sys.stderr)
         kc.put(f"/{realm}", {"smtpServer": smtp_server})
-        try:
-            # Releases up to 0.1.4-rc.9 had a device-certificate sign-in
-            idpcertremoval.remove_realm_settings(kc, realm, idprealm.LDAP_COMPONENT_NAME)
-        except Exception as ex:
-            print(agent.SD_WARNING + f"Cannot remove the certificate sign-in settings of realm {realm}: {ex}", file=sys.stderr)
 
     restore_pending.unlink(missing_ok=True)
-    try:
-        # Keep the pod able to reach co-located application-device bridges
-        idpdevices.sync_local_hosts(kc, rdb)
-    except Exception as ex:
-        print(agent.SD_WARNING + f"Cannot update the application-device bridge hosts: {ex}", file=sys.stderr)
-    try:
-        idpcertremoval.remove_route_settings()
-    except Exception as ex:
-        print(agent.SD_WARNING + f"Cannot remove the certificate settings of the routes: {ex}", file=sys.stderr)

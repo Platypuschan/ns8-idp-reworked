@@ -1,6 +1,0 @@
-#!/bin/bash
-# The central MFA actions are gone; drop their role grants of earlier releases.
-set -Eeuo pipefail
-exec 1>&2
-redis-exec SREM "${AGENT_ID}/roles/owner" get-mfa-policy alter-mfa-policy get-mfa-users reset-user-mfa
-redis-exec SREM "${AGENT_ID}/roles/reader" get-mfa-policy

@@ -1,3 +1,10 @@
+# 0.2.0-rc.1 – Neuaufbau: nur benötigte Funktionen
+
+- **Entfallen:** Anwendungsgeräte (Geräteseite der Account-Konsole, Geräte-Bridge, Aktion/Attribut `app_devices_url` – wird beim Registrieren noch angenommen und ignoriert), die Aufräumcodes für zentrale MFA, Zertifikatsanmeldung und externe Identitätsanbieter, der Prototyp-Ordner und alte Release-Berichte.
+- **Bleibt:** Client-Gruppenregel, Guardian-Anbindung, Site-Policies, Backup/Restore, Gitea- und Vaultwarden-Registrierung (Vertragsflächen unverändert).
+- **Update:** Realms mit dem Account-Theme `ns8` werden beim ersten Start auf die Standard-Account-Konsole zurückgesetzt. Instanzen vor 0.1.4-rc.13 zuerst auf 0.1.4-rc.18 aktualisieren.
+- Altstand als Tag `legacy-0.1.4-rc.18`.
+
 # 0.1.4-rc.18 – Build-Abhängigkeiten
 
 - Node.js 26.15.1, Maven 3.10.3 (Build-Images), `tar` 8.2.1 und `axios` 1.23.0 (UI-Build), Renovate-Runner 45.54.4 in der CI. Keine Laufzeitänderung des Moduls.
