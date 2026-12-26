@@ -1,3 +1,7 @@
+# 0.1.4-rc.16 – UI-Abhängigkeiten
+
+- Build-Abhängigkeiten der Verwaltungsoberfläche: `undici` 6.29.2, `immutable` 5.2.1, `source-map-js` 1.3.0 (zusammen mit den von Renovate zusammengeführten Updates `postcss` 8.5.35, `nanoid` 3.3.20). Keine Laufzeitänderung des Moduls.
+
 # 0.1.4-rc.15 – UI-Abhängigkeiten
 
 - Sicherheits-Updates der Build-Abhängigkeiten der Verwaltungsoberfläche: `tar` 8.1.12, `undici` 6.29.1, `immutable` 5.1.8, `loader-utils` 1.4.2, `minimist`, `json5`, `semver`, `postcss`, `nanoid`, `source-map-js`, `postcss-selector-parser`. Keine Laufzeitänderung des Moduls. `vue` und `vue-i18n` bleiben: die Korrekturen gibt es nur für Vue 3.
