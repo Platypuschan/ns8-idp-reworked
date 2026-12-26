@@ -60,20 +60,6 @@ def action_worker(script, lockfile, pipe):
     policy=types.ModuleType('idpaccess')
     policy.reconcile=lambda *a:None
     sys.modules['idpaccess']=policy
-    legacy=types.ModuleType('idplegacy')
-    legacy.remove_federated_idps=lambda *a:None
-    sys.modules['idplegacy']=legacy
-    removal=types.ModuleType('idpcertremoval')
-    removal.remove_realm_settings=lambda *a:False
-    removal.remove_route_settings=lambda:True
-    sys.modules['idpcertremoval']=removal
-    mfaremoval=types.ModuleType('idpmfaremoval')
-    mfaremoval.remove_realm_settings=lambda *a:False
-    sys.modules['idpmfaremoval']=mfaremoval
-    devices=types.ModuleType('idpdevices')
-    devices.ensure_account_theme=lambda *a:None
-    devices.sync_local_hosts=lambda *a:None
-    sys.modules['idpdevices']=devices
     sys.stdin=io.StringIO(json.dumps({'domain':'ad.test','client_id':'review1','enabled':False}))
     pipe.send('started')
     try:

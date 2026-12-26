@@ -14,7 +14,8 @@ ID or similar external IdPs; correct the inherited workflows.
   `remove-federated-idp`), the login modes, the writable LDAP federation
   with its service account, `register-service-account` and the link
   authenticator are removed. `keycloak-post-start` removes them from realms
-  of earlier versions (`idplegacy.py`): only IdPs that use the module's
+  of earlier versions (`idplegacy.py`, removed in 0.2.0: update through
+  0.1.4-rc.18 first): only IdPs that use the module's
   first broker login flow, the `ns8 *` flow copies, the writable mappers and
   the service account. The built-in flows are bound first, then each copy
   is deleted: a copy only contains its own subflows, so Keycloak's

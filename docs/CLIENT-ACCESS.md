@@ -34,8 +34,7 @@ python3 tests/client-access/check_failures.py
 `run.py` covers allowed/denied and unrestricted clients, cached membership
 revocation/regrant, SSO-cookie reuse, code/refresh denial, LDAP failure,
 restart, policy removal/reapplication, reconciliation and client
-deletion/re-registration, real token lifespan, the removal of federated
-IdPs of 0.1.0-rc.1 realms, SAML logins (SP- and IdP-initiated, with an SSO
+deletion/re-registration, real token lifespan, SAML logins (SP- and IdP-initiated, with an SSO
 cookie), and the device grant and standard token exchange switched on again
 in the console. `check_failures.py` covers failures at each step of a policy
 change (the client is never disabled), grant-flag diagnostics, token

@@ -29,7 +29,6 @@ for name in ('agent', 'agent.ldapproxy', 'agent.tasks', 'cluster', 'cluster.user
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'imageroot/pypkg'))
 import idpaccess
-import idplegacy
 import idprealm
 
 
@@ -504,60 +503,6 @@ class LoginTests(unittest.TestCase):
         _,_,target,_=self.auth('allowed')
         self.assertIn('code=',target or '')
 
-
-    def test_30_federated_idps_of_earlier_versions_are_removed(self):
-        """A realm configured by 0.1.0-rc.1 with a federated IdP: NS8 flow
-        copies bound to the realm, a writable LDAP federation with its
-        mappers, and an IdP using the NS8 first broker login flow."""
-        kc=self.kc
-        comp=kc.get('/ad.test/components/'+self.component['id'])
-        original=json.loads(json.dumps(comp['config']))
-        comp['config'].update({'editMode':['WRITABLE'],'syncRegistrations':['true']})
-        kc.put('/ad.test/components/'+comp['id'],comp)
-        for name in ('cn','ns8_idp'):
-            kc.post('/ad.test/components',{'name':name,'providerId':'user-attribute-ldap-mapper',
-                'providerType':idplegacy.MAPPER_TYPE,'parentId':comp['id'],'config':{
-                    'ldap.attribute':[name if name=='cn' else 'employeeType'],
-                    'user.model.attribute':['username' if name=='cn' else name],'read.only':['false'],
-                    'always.read.value.from.ldap':['false'],'is.mandatory.in.ldap':['false']}})
-        for builtin,copy in (('browser','ns8 browser'),('direct grant','ns8 direct grant'),
-                ('first broker login','ns8 first broker login')):
-            kc.post('/ad.test/authentication/flows/'+builtin.replace(' ','%20')+'/copy',{'newName':copy})
-        kc.put('/ad.test',{'browserFlow':'ns8 browser','directGrantFlow':'ns8 direct grant'})
-        kc.post('/ad.test/identity-provider/instances',{'alias':'entra','providerId':'oidc','enabled':True,
-            'firstBrokerLoginFlowAlias':'ns8 first broker login','config':{'clientId':'x','clientSecret':'y',
-            'authorizationUrl':'https://login.example.test/auth','tokenUrl':'https://login.example.test/token'}})
-        # An IdP added with the Keycloak console is left alone
-        kc.post('/ad.test/identity-provider/instances',{'alias':'manual','providerId':'oidc','enabled':False,
-            'config':{'clientId':'x','clientSecret':'y','authorizationUrl':'https://login.example.test/auth',
-            'tokenUrl':'https://login.example.test/token'}})
-        self.addCleanup(lambda:kc.delete('/ad.test/identity-provider/instances/manual'))
-        self.assertTrue(idplegacy.needs_cleanup(kc,'ad.test','ns8-ldap'))
-        def ensure_federation(kc_, realm):
-            # Stands in for idprealm.ensure_federation, which reads the NS8
-            # user domain: apply the read-only settings of this runner
-            c=kc_.get('/ad.test/components/'+comp['id'])
-            c['config'].update({'editMode':original['editMode'],'syncRegistrations':original['syncRegistrations']})
-            kc_.put('/ad.test/components/'+comp['id'],c)
-        idplegacy.remove_federated_idps(kc,'ad.test','ns8-ldap',ensure_federation)
-        self.assertEqual([i['alias'] for i in kc.get('/ad.test/identity-provider/instances')],['manual'])
-        realm=kc.get('/ad.test')
-        self.assertEqual((realm['browserFlow'],realm['directGrantFlow']),('browser','direct grant'))
-        self.assertFalse([f for f in kc.get('/ad.test/authentication/flows') if f['alias'].startswith('ns8 ')])
-        comp=kc.get('/ad.test/components/'+comp['id'])
-        self.assertEqual(comp['config']['editMode'],['READ_ONLY'])
-        mappers=kc.get('/ad.test/components',params={'parent':comp['id'],'type':idplegacy.MAPPER_TYPE})
-        self.assertFalse({'cn','ns8_idp'} & {m['name'] for m in mappers})
-        self.assertFalse([m for m in mappers if m['config'].get('read.only')==['false']])
-        self.assertFalse(idplegacy.needs_cleanup(kc,'ad.test','ns8-ldap'))
-        # Idempotent, and the policy works as before
-        idplegacy.remove_federated_idps(kc,'ad.test','ns8-ldap',ensure_federation)
-        self.assertTrue(idpaccess.access_state(kc,'ad.test',kc.find_client('ad.test','vaultwarden1'))['enforced'])
-        _,_,target,_=self.auth('allowed')
-        self.assertIn('code=',target or '')
-        _,r,target,_=self.auth('denied')
-        self.assertIsNone(target)
-        self.assertEqual(r.status_code,403)
 
     def saml_client(self, name, group_client='vaultwarden1'):
         """A SAML client, created as with the Keycloak console, with the

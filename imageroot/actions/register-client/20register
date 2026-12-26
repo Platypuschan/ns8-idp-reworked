@@ -11,7 +11,6 @@ import sys
 
 import agent
 import idpaccess
-import idpdevices
 import idprealm
 import kcadmin
 
@@ -38,14 +37,6 @@ module_domains = (rdb.hget("cluster/module_domains", module_id) or "").split()
 if domain not in module_domains:
     idprealm.fail_validation("domain", domain, "domain_not_bound_to_module")
 
-# Validate endpoint before registration has any side effect. Omission preserves
-# the opt-in setting; explicit null removes it.
-if 'app_devices_url' in request:
-    try:
-        idpdevices.validate_endpoint(request['app_devices_url'], request.get('redirect_uris', []))
-    except ValueError:
-        idprealm.fail_validation('app_devices_url', '', 'invalid_app_devices_url')
-
 idprealm.require_keycloak()
 
 with idprealm.realms_lock():
@@ -67,14 +58,6 @@ with idprealm.realms_lock():
         expected_access_group=request.get("expected_access_group", idprealm.KEEP),
         access_token_lifespan=request.get("access_token_lifespan", idprealm.KEEP),
     )
-
-    if 'app_devices_url' in request:
-        idpdevices.set_endpoint(kc, domain, kc.find_client(domain, module_id), request['app_devices_url'])
-        try:
-            idpdevices.sync_local_hosts(kc, rdb)
-        except Exception as ex:
-            # The registration itself is complete; keycloak-post-start repeats this
-            print(agent.SD_WARNING + f"Cannot update the application-device bridge hosts: {ex}", file=sys.stderr)
 
     if "groups_claim" in request:
         if not request.get("access_required", False):

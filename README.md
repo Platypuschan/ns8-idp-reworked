@@ -1,8 +1,8 @@
 # ns8-idp-reworked
 
-Stabile Version **0.1.0** (Keycloak 26.8.2); die Vorabversionen 0.1.0-rc.1 bis rc.5 bleiben als Pre-Releases erhalten. Eigenständiges angepasstes Modul mit optionaler Client-Gruppenregel, einstellbar auf der Seite **Zugriff** und optionaler Tokenlaufzeit; keine externen Identitätsanbieter; keine Aufnahme in den NS8-Katalog.
+Angepasstes Keycloak-Modul für NethServer 8 (Keycloak 26.8.4) mit Client-Gruppenregel (Seite **Zugriff**), optionaler Tokenlaufzeit, Guardian-Anbindung und Site-Policies. Keine externen Identitätsanbieter, keine Anwendungsgeräte, keine zentrale MFA; keine Aufnahme in den NS8-Katalog.
 
-[Prüfnachweise und Image-Digests](docs/RELEASE-0.1.0.md) ([0.1.0-rc.5](docs/RELEASE-0.1.0-rc.5.md), [0.1.0-rc.3](docs/RELEASE-0.1.0-rc.3.md), [0.1.0-rc.2](docs/RELEASE-0.1.0-rc.2.md), [0.1.0-rc.1](docs/RELEASE-0.1.0-rc.1.md)) · [Release-Ablauf](docs/PRERELEASE.md) · [Gitea-SSO](docs/GITEA-SSO.md)
+[Release-Ablauf](docs/PRERELEASE.md) · [Gitea-SSO](docs/GITEA-SSO.md) · [Client-Zugriff](docs/CLIENT-ACCESS.md) · [Guardian](docs/GUARDIAN.md)
 
 Single sign-on for NethServer 8 applications, based on Keycloak
 
@@ -10,10 +10,16 @@ Single sign-on for NethServer 8 applications, based on Keycloak
 
 The module has no central two-factor authentication. Applications that offer
 TOTP, passkeys or similar factors enable them in their own settings and users
-enrol there. Releases up to 0.1.4-rc.12 had an owner-managed central
-password + TOTP policy; the first Keycloak start after the update removes its
-realm settings, login flows, required action, token gates and the TOTP
-credentials it created.
+enrol there.
+
+## Updating from earlier versions
+
+Versions before 0.1.4-rc.13 still carry the data of removed features (central
+MFA, certificate sign-in, federated IdPs). Update such instances to
+0.1.4-rc.18 first; 0.2.0 removes the cleanup code. The application-device
+pages and the account console theme `ns8` are gone: the first start resets
+realms that still use that theme to the stock account console, and
+`register-client` accepts and ignores the old `app_devices_url` attribute.
 
 ## Install
 
@@ -198,12 +204,7 @@ reproducible tests and the limitations of this draft.
 
 This module does not federate realms with external identity providers,
 like Microsoft Entra ID: users and groups come only from the NS8 user
-domain, read-only. Realms of earlier versions with federated IdPs are
-cleaned up at the next Keycloak start: the IdPs created by the module,
-its login flow copies and the writable LDAP federation are removed, and
-the service account of the module is removed from the user domain.
-Accounts created in LDAP by federated logins stay, without a password.
-IdPs added with the Keycloak console are left alone.
+domain, read-only.
 
 ## Uninstall
 
@@ -213,9 +214,9 @@ To uninstall the instance:
 
 ## Design notes
 
-The design study and the prototype results are in
-[INSTRUCTIONS.md](INSTRUCTIONS.md). This section describes how the
-module implements them.
+The design study is in `docs/sso.md` of
+[NethServer/ns8-core](https://github.com/NethServer/ns8-core). This section
+describes how the module implements it.
 
 ### Services
 
@@ -376,8 +377,7 @@ To recover lost credentials, remove `state/ns8-agent.json` and restart
 applies the cluster configuration to every realm of the module:
 
 - the LDAP federation follows the user domain settings, like the bind
-  password and the ldapproxy port, and federated IdPs of earlier
-  versions are removed;
+  password and the ldapproxy port;
 - the client of a module is deleted when the module is no longer bound
   to the user domain of the realm, for example after its removal;
 - the SMTP settings follow the node smarthost;
