@@ -7,7 +7,13 @@
     "state",
     "outbox_limit",
     "spool_limit",
-    "end_to_end_verified"
+    "end_to_end_verified",
+    "last_attempt_at",
+    "last_delivered_at",
+    "delivered_total",
+    "pending",
+    "quarantined",
+    "last_error"
   ],
   "properties": {
     "enabled": {
@@ -16,8 +22,11 @@
     "state": {
       "enum": [
         "disabled",
-        "configured_unverified"
-      ]
+        "configured_unverified",
+        "delivering",
+        "degraded"
+      ],
+      "description": "configured_unverified: nothing delivered yet; delivering: Guardian accepted events and none wait; degraded: last run failed, events wait or were rejected"
     },
     "outbox_limit": {
       "const": 10000
@@ -26,7 +35,41 @@
       "const": 10000
     },
     "end_to_end_verified": {
-      "const": false
+      "type": "boolean",
+      "description": "Guardian acknowledged at least one event sent with the current configuration"
+    },
+    "last_attempt_at": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "last_delivered_at": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "delivered_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pending": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "1 if events were still waiting after the last run"
+    },
+    "quarantined": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "last_error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
     }
   }
 }

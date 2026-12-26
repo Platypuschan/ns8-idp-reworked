@@ -12,12 +12,28 @@ def read(path):
 
 
 class DependencyPinTests(unittest.TestCase):
-    def test_postgres_pin_equal_in_label_and_build_script(self):
+    def test_postgres_pin_equal_in_runtime_recipe_and_bare_build(self):
         pattern = r'docker\.io/library/postgres:([-0-9a-zA-Z_.]+)'
-        a = re.findall(pattern, read('Containerfile'))
-        b = re.findall(pattern, read('build-images.sh'))
-        self.assertEqual(len(a), 1)
-        self.assertEqual(a, b)
+        runtime = re.findall(pattern, read('runtime/postgres/Containerfile'))
+        bare = re.findall(pattern, read('Containerfile'))
+        self.assertEqual(len(runtime), 1)
+        self.assertEqual(runtime, bare)
+
+    def test_postgres_runtime_image_name_matches_the_service_variable(self):
+        # NS8 derives POSTGRES_IMAGE (postgres.service) from the last path segment
+        self.assertIn('${POSTGRES_IMAGE}', read('imageroot/systemd/user/postgres.service'))
+        for path in ('build-images.sh', '.github/workflows/prerelease.yml'):
+            self.assertIn('idp-reworked-runtime/postgres', read(path))
+
+    def test_postgres_runtime_recipe_replaces_gosu_in_its_own_layer(self):
+        recipe = read('runtime/postgres/Containerfile')
+        self.assertIn('apt-get -y upgrade', recipe)
+        self.assertIn('purge --auto-remove gnupg', recipe)
+        self.assertIn('RUN rm /usr/local/bin/gosu\n', recipe)
+        self.assertIn('COPY gosu /usr/local/bin/gosu', recipe)
+        self.assertNotIn('libc', recipe.replace('libc and the locales', ''))
+        wrapper = read('runtime/postgres/gosu')
+        self.assertIn('setpriv --reuid="$user" --regid="$user" --init-groups', wrapper)
 
     def test_keycloak_version_equal_in_image_pom_and_tests(self):
         images = set(re.findall(r'keycloak/keycloak:(\d+\.\d+\.\d+)',
