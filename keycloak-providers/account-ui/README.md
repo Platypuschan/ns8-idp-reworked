@@ -32,7 +32,7 @@ Java RED/GREEN tests were run before implementation (missing policy, credential,
 podman run --rm \
   -v "$PWD/keycloak-providers/ns8-authenticators:/src:Z" \
   -v app-devices-m2:/root/.m2 -w /src \
-  docker.io/library/maven:3.10.0-eclipse-temurin-21 mvn -B -q test
+  docker.io/library/maven:3.10.3-eclipse-temurin-21 mvn -B -q test
 
 IMAGE=localhost/ns8-app-devices:20261206 \
   /path/to/venv/bin/python tests/app-devices/run_native.py
