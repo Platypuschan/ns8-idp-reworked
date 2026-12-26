@@ -17,7 +17,13 @@ try:
     sent=spool.flush(current['endpoint'],token,limit=100)
     result=idpguardian.import_outbox(idpguardian.outbox_directory(),spool)
     sent+=spool.flush(current['endpoint'],token,limit=100)
-    print(json.dumps(dict(result,sent=sent,quarantined=spool.quarantine_count(),has_pending=bool(spool.pending(1)))))
+    outcome=dict(result,sent=sent,quarantined=spool.quarantine_count(),has_pending=bool(spool.pending(1)))
+    idpguardian.record_delivery('.',outcome)
+    print(json.dumps(outcome))
 except Exception as error:
     print('Guardian delivery failed: '+type(error).__name__,file=sys.stderr)
+    try:
+        idpguardian.record_delivery('.',error=type(error).__name__)
+    except Exception:
+        pass
     raise SystemExit(1)

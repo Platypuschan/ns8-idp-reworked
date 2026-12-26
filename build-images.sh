@@ -39,6 +39,15 @@ buildah build --force-rm --layers --jobs=0 \
     keycloak-providers
 images+=("${repobase}/idp-reworked-keycloak")
 
+# PostgreSQL runtime: the upstream image without gnupg and gosu, with security updates.
+# The last path segment must stay "postgres": NS8 derives POSTGRES_IMAGE from it.
+echo "Building the PostgreSQL runtime image..."
+buildah build --force-rm --layers --jobs=0 \
+    --file runtime/postgres/Containerfile \
+    --tag "${repobase}/idp-reworked-runtime/postgres" \
+    runtime/postgres
+images+=("${repobase}/idp-reworked-runtime/postgres")
+
 # Add imageroot directory to the container image
 buildah add --exclude='**/__pycache__' --exclude='**/*.pyc' "${container}" imageroot /imageroot
 buildah add "${container}" ui/dist /ui
@@ -48,7 +57,7 @@ buildah config --entrypoint=/ \
     --label="org.nethserver.authorizations=traefik@node:routeadm samba@any:domadm openldap@any:domadm cluster:accountconsumer" \
     --label="org.nethserver.tcp-ports-demand=1" \
     --label="org.nethserver.rootfull=0" \
-    --label="org.nethserver.images=${repobase}/idp-reworked-keycloak:${IMAGETAG:-latest} docker.io/library/postgres:18.7-trixie" \
+    --label="org.nethserver.images=${repobase}/idp-reworked-keycloak:${IMAGETAG:-latest} ${repobase}/idp-reworked-runtime/postgres:${IMAGETAG:-latest}" \
     "${container}"
 # Commit the image
 buildah commit "${container}" "${repobase}/${reponame}"

@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 from urllib.parse import quote, urlsplit
 
 LIMIT = 10000
@@ -126,13 +127,85 @@ def save_config(state, data):
     if clean['enabled']: atomic(directory/'token', data['token'])
     else: (directory/'token').unlink(missing_ok=True)
     atomic(directory/'runtime.env', ('KC_PROXY_TRUSTED_ADDRESSES='+','.join(clean['trusted_proxy_addresses'])+'\n') if clean['enabled'] else '')
+    # A new configuration (token, endpoint) must prove delivery again
+    (directory/DELIVERY_FILE).unlink(missing_ok=True)
     atomic(directory/'config.json', json.dumps(clean))
 
 
+DELIVERY_FILE = 'delivery.json'
+
+
+def delivery(state=Path('.')):
+    """Result of the sender's runs since the last (re)configuration."""
+    empty = {'last_attempt_at': None, 'last_delivered_at': None, 'delivered_total': 0,
+             'pending': 0, 'quarantined': 0, 'last_error': None}
+    try:
+        with open(Path(state)/'guardian'/DELIVERY_FILE) as stream:
+            data = json.load(stream)
+    except (FileNotFoundError, ValueError, OSError):
+        return empty
+    if not isinstance(data, dict):
+        return empty
+    result = dict(empty)
+    for key in ('last_attempt_at', 'last_delivered_at'):
+        if isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool):
+            result[key] = float(data[key])
+    for key, limit in (('delivered_total', 10**9), ('pending', 1), ('quarantined', 10**9)):
+        if isinstance(data.get(key), int) and not isinstance(data.get(key), bool) and 0 <= data[key] <= limit:
+            result[key] = data[key]
+    if isinstance(data.get('last_error'), str):
+        result['last_error'] = data['last_error'][:64]
+    return result
+
+
+def record_delivery(state, result=None, error=None, now=None):
+    """Called by the sender after every run; keeps only counters and an error class."""
+    state = Path(state)
+    now = time.time() if now is None else now
+    current = delivery(state)
+    current['last_attempt_at'] = now
+    if error is not None:
+        current['last_error'] = str(error)[:64]
+    else:
+        current['last_error'] = None
+        sent = int(result.get('sent', 0))
+        if sent > 0:
+            current['last_delivered_at'] = now
+            current['delivered_total'] += sent
+        current['pending'] = 1 if result.get('has_pending') else 0
+        current['quarantined'] = int(result.get('quarantined', 0))
+    directory = private_directory(state/'guardian')
+    atomic(directory/DELIVERY_FILE, json.dumps(current))
+
+
 def status(state=Path('.')):
+    """What the adapter itself knows. A ban is decided by Guardian, not reported back.
+
+    end_to_end_verified: Guardian acknowledged at least one event sent with the
+    current configuration. state: configured_unverified (nothing delivered yet),
+    delivering (events are accepted, nothing stuck), degraded (last run failed,
+    events wait or were rejected).
+    """
     enabled = config(state).get('enabled') is True
-    return {'enabled': enabled, 'state': 'configured_unverified' if enabled else 'disabled',
-            'outbox_limit': LIMIT, 'spool_limit': LIMIT, 'end_to_end_verified': False}
+    result = {'enabled': enabled, 'state': 'disabled', 'outbox_limit': LIMIT, 'spool_limit': LIMIT,
+              'end_to_end_verified': False}
+    result.update(delivery(state))
+    if not enabled:
+        result.update(delivery_empty())
+        return result
+    if result['last_error'] or result['pending'] or result['quarantined']:
+        result['state'] = 'degraded'
+    elif result['delivered_total'] > 0:
+        result['state'] = 'delivering'
+    else:
+        result['state'] = 'configured_unverified'
+    result['end_to_end_verified'] = result['delivered_total'] > 0
+    return result
+
+
+def delivery_empty():
+    return {'last_attempt_at': None, 'last_delivered_at': None, 'delivered_total': 0,
+            'pending': 0, 'quarantined': 0, 'last_error': None}
 
 
 def reconcile_configured(kc, realm, state=Path('.')):
@@ -211,7 +284,7 @@ def reset_storage(state=Path('.'), outbox_owner=1000, outbox=None):
     """Only on restore/clone, while producer and sender are stopped."""
     state=Path(state)
     save_config(state, {'enabled':False})
-    for name in ('events.db','events.db-wal','events.db-shm'):
+    for name in ('events.db','events.db-wal','events.db-shm',DELIVERY_FILE):
         (state/'guardian'/name).unlink(missing_ok=True)
     outbox=Path(outbox) if outbox else outbox_directory()
     if outbox.exists():

@@ -1,3 +1,8 @@
+# 0.2.0-rc.2 – ehrliche Guardian-Statusanzeige, PostgreSQL-Runtime
+
+- `get-guardian-status` und `configure-guardian` melden, was der Sender wirklich weiß: `state` (`disabled`, `configured_unverified`, `delivering`, `degraded`), `end_to_end_verified` (wahr, sobald Guardian mindestens ein Ereignis mit der aktuellen Konfiguration bestätigt hat), Zeitpunkte von letztem Versuch und letzter Zustellung, Zähler, wartende und abgelehnte Ereignisse und die Fehlerklasse des letzten Laufs. Eine neue Konfiguration beginnt die Prüfung neu. Ob eine Adresse gesperrt wurde, entscheidet und zeigt Guardian.
+- PostgreSQL läuft aus einem eigenen Runtime-Image (`idp-reworked-runtime/postgres`): das gepinnte Upstream-Image 18.7 ohne gnupg-Reste, mit `setpriv`-Wrapper statt des veralteten gosu-Binarys und mit aktuellen Debian-Sicherheitsupdates. Version, Datenverzeichnis und Locale-Dateien bleiben unverändert.
+
 # 0.2.0-rc.1 – Neuaufbau: nur benötigte Funktionen
 
 - **Entfallen:** Anwendungsgeräte (Geräteseite der Account-Konsole, Geräte-Bridge, Aktion/Attribut `app_devices_url` – wird beim Registrieren noch angenommen und ignoriert), die Aufräumcodes für zentrale MFA, Zertifikatsanmeldung und externe Identitätsanbieter, der Prototyp-Ordner und alte Release-Berichte.

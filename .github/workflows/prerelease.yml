@@ -23,6 +23,7 @@ jobs:
     outputs:
       image: ${{ steps.images.outputs.image }}
       runtime: ${{ steps.images.outputs.runtime }}
+      postgres: ${{ steps.images.outputs.postgres }}
       candidate: ${{ steps.images.outputs.candidate }}
       version: ${{ steps.images.outputs.version }}
     steps:
@@ -45,9 +46,13 @@ jobs:
           podman push "$base/idp-reworked-keycloak:$tag"
           digest="$(skopeo inspect "docker://$base/idp-reworked-keycloak:$tag" --format '{{.Digest}}')"
           [[ "$digest" == sha256:* ]] || exit 65
-          podman build --layers -t "$base/idp-reworked:$tag" --build-arg "KEYCLOAK_IMAGE=$base/idp-reworked-keycloak@$digest" -f Containerfile .
+          podman build --layers -t "$base/idp-reworked-runtime/postgres:$tag" -f runtime/postgres/Containerfile runtime/postgres
+          podman push "$base/idp-reworked-runtime/postgres:$tag"
+          pgdigest="$(skopeo inspect "docker://$base/idp-reworked-runtime/postgres:$tag" --format '{{.Digest}}')"
+          [[ "$pgdigest" == sha256:* ]] || exit 66
+          podman build --layers -t "$base/idp-reworked:$tag" --build-arg "KEYCLOAK_IMAGE=$base/idp-reworked-keycloak@$digest" --build-arg "POSTGRES_IMAGE=$base/idp-reworked-runtime/postgres@$pgdigest" -f Containerfile .
           podman push "$base/idp-reworked:$tag"
-          printf 'image=%s/idp-reworked:%s\nruntime=%s/idp-reworked-keycloak\ncandidate=%s\nversion=%s\n' "$base" "$tag" "$base" "$tag" "$version" >> "$GITHUB_OUTPUT"
+          printf 'image=%s/idp-reworked:%s\nruntime=%s/idp-reworked-keycloak\npostgres=%s/idp-reworked-runtime/postgres\ncandidate=%s\nversion=%s\n' "$base" "$tag" "$base" "$base" "$tag" "$version" >> "$GITHUB_OUTPUT"
   qemu:
     needs: build
     strategy:
@@ -99,20 +104,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ needs.build.outputs.image }}
           RUNTIME: ${{ needs.build.outputs.runtime }}
+          POSTGRES: ${{ needs.build.outputs.postgres }}
           CANDIDATE: ${{ needs.build.outputs.candidate }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -Eeuo pipefail
           printf '%s' "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Inspect all destination tags before copying anything. Existing versions are immutable.
-          for destination in "${IMAGE%:*}:$VERSION" "$RUNTIME:$VERSION"; do
+          for destination in "${IMAGE%:*}:$VERSION" "$RUNTIME:$VERSION" "$POSTGRES:$VERSION"; do
             error="$(mktemp)"
             if skopeo inspect "docker://$destination" >/dev/null 2>"$error"; then
               echo "Refusing to overwrite $destination" >&2; exit 1
             fi
             grep -qiE 'manifest unknown|name unknown' "$error" || { cat "$error" >&2; exit 1; }
           done
-          for pair in "$IMAGE|${IMAGE%:*}:$VERSION" "$RUNTIME:$CANDIDATE|$RUNTIME:$VERSION"; do
+          for pair in "$IMAGE|${IMAGE%:*}:$VERSION" "$RUNTIME:$CANDIDATE|$RUNTIME:$VERSION" "$POSTGRES:$CANDIDATE|$POSTGRES:$VERSION"; do
             source="${pair%|*}"; destination="${pair#*|}"
             digest="$(skopeo inspect "docker://$source" --format '{{.Digest}}')"
             skopeo copy --preserve-digests "docker://${source%:*}@$digest" "docker://$destination"
