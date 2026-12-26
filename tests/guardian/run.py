@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Disposable exact-runtime Guardian acceptance, hostloopback only, no NS8 node.
 
-Uses a real optimized KC26.8.3 + PostgreSQL18.6, stock browser flow, and private
+Uses a real optimized KC26.8.4 + PostgreSQL18.6, stock browser flow, and private
 rootless UID-mapped mount. Does not publish artifacts or modify user services.
 """
 import importlib.util

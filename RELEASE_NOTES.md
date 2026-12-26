@@ -1,3 +1,7 @@
+# 0.1.4-rc.17 – Keycloak 26.8.4
+
+- Keycloak 26.8.3 → 26.8.4 (Laufzeit-Image, Provider-Abhängigkeiten, Account-Konsole mit neu geprüfter Archiv-Prüfsumme).
+
 # 0.1.4-rc.16 – UI-Abhängigkeiten
 
 - Build-Abhängigkeiten der Verwaltungsoberfläche: `undici` 6.29.2, `immutable` 5.2.1, `source-map-js` 1.3.0 (zusammen mit den von Renovate zusammengeführten Updates `postcss` 8.5.35, `nanoid` 3.3.20). Keine Laufzeitänderung des Moduls.
