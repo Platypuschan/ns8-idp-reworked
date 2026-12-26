@@ -44,5 +44,14 @@
     "prettier": "^2.2.1",
     "sass-loader": "^10.1.1"
   },
-  "packageManager": "yarn@4.19.0"
+  "packageManager": "yarn@4.19.0",
+  "resolutions": {
+    "tar@npm:^7.5.4": "npm:tar@8.1.12",
+    "undici@npm:^6.25.0": "npm:undici@6.29.1",
+    "immutable@npm:^5.1.5": "npm:immutable@5.1.8",
+    "loader-utils@npm:^1.0.2": "npm:loader-utils@1.4.2",
+    "loader-utils@npm:^1.1.0": "npm:loader-utils@1.4.2",
+    "loader-utils@npm:^1.2.3": "npm:loader-utils@1.4.2",
+    "loader-utils@npm:^1.4.0": "npm:loader-utils@1.4.2"
+  }
 }
