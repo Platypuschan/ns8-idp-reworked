@@ -233,6 +233,65 @@ class GuardianProtocol(unittest.TestCase):
         self.assertEqual(sorted(seen,key=lambda e:e['id']),sorted(before,key=lambda e:e['id']))
         self.assertEqual(self.files(),[])
 
+    def deliver_once(self):
+        """Run the real host worker against a loopback receiver; return (events seen, exit status)."""
+        import http.server, threading
+        seen=[]
+        class Receiver(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                event=json.loads(self.rfile.read(int(self.headers['Content-Length'])));seen.append(event)
+                body=json.dumps({'id':event['id'],'accepted':True}).encode();self.send_response(202);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+            def log_message(self,format,*args):pass
+        server=http.server.HTTPServer(('127.0.0.1',0),Receiver)
+        thread=threading.Thread(target=server.serve_forever);thread.start()
+        import ipaddress
+        hop=ipaddress.ip_address(self.hop)
+        idpguardian.save_config(self.state,{'enabled':True,'endpoint':'http://127.0.0.1:%s/v1/events'%server.server_port,'token':'fixture-guardian-source-token','trusted_proxy_addresses':[self.hop+('/32' if hop.version==4 else '/128')]})
+        try:
+            env=dict(os.environ,PYTHONPATH=str(ROOT/'imageroot/pypkg'),GUARDIAN_OUTBOX_DIR=str(self.state/'guardian-outbox'))
+            p=subprocess.run([sys.executable,str(ROOT/'imageroot/bin/guardian-deliver')],cwd=self.state,capture_output=True,text=True,env=env)
+        finally:server.shutdown();thread.join();server.server_close()
+        return seen,p.returncode
+
+    def outbox_listing(self,name):
+        script="import os,sys,json;d=sys.argv[1];print(json.dumps(sorted((n,os.stat(os.path.join(d,n)).st_mtime_ns) for n in os.listdir(d))))"
+        return json.loads(command('podman','unshare','python3','-c',script,str(self.state/name)).stdout)
+
+    def test_07_invalid_files_fill_the_real_producer_budget_then_status_and_recovery_work(self):
+        """F3 with the real Java producer and the real host importer."""
+        self.assertEqual([n for n,_ in self.outbox_listing('guardian-outbox') if n.endswith('.json')],[])
+        fill="import os,sys,uuid;d=sys.argv[1]\nfor i in range(int(sys.argv[2])):\n    p=os.path.join(d,str(uuid.uuid4())+'.json');open(p,'w').write('{');os.chmod(p,0o600);os.chown(p,1000,1000);os.utime(p,(1600000000,1600000000))"
+        command('podman','unshare','python3','-c',fill,str(self.state/'guardian-outbox'),str(idpguardian.LIMIT))
+        self.enabled(True)
+        self.login('fixture-user','wrong-password')                      # a real failure while the budget is used up
+        time.sleep(2)
+        valid=[n for n,_ in self.outbox_listing('guardian-outbox') if n.endswith('.json')]
+        self.assertEqual(len(valid),idpguardian.LIMIT,'the Java producer must have dropped the event (capacity reached)')
+        seen,rc=self.deliver_once()
+        self.assertEqual((rc,seen),(0,[]))
+        status=idpguardian.status(self.state)
+        self.assertEqual(status['state'],'degraded')
+        self.assertIn('producer_outbox_full',status['degraded_reasons']);self.assertIn('invalid_outbox_files',status['degraded_reasons'])
+        self.assertEqual((status['outbox_files'],status['outbox_invalid']),(idpguardian.LIMIT,idpguardian.LIMIT))
+        # Operator recovery: moves, never deletes or redates
+        env=dict(os.environ,PYTHONPATH=str(ROOT/'imageroot/pypkg'),GUARDIAN_OUTBOX_DIR=str(self.state/'guardian-outbox'))
+        p=subprocess.run([sys.executable,str(ROOT/'imageroot/bin/guardian-outbox-recover')],cwd=self.state,capture_output=True,text=True,env=env)
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(json.loads(p.stdout)['moved'],idpguardian.LIMIT)
+        self.assertEqual(idpguardian.delivery(self.state)['outbox_moved_total'],idpguardian.LIMIT)
+        quarantined=self.outbox_listing('guardian-outbox-invalid')
+        self.assertEqual(len(quarantined),idpguardian.LIMIT)
+        self.assertEqual({m for _,m in quarantined},{1600000000*10**9},'modification times unchanged')
+        self.assertEqual([n for n,_ in self.outbox_listing('guardian-outbox') if n.endswith('.json')],[])
+        # The same real producer accepts events again and the importer delivers them
+        self.login('fixture-user','wrong-password')
+        before=len(self.files());self.assertEqual(before,1)
+        seen,rc=self.deliver_once()
+        self.assertEqual((rc,len(seen)),(0,1))
+        status=idpguardian.status(self.state)
+        self.assertEqual((status['state'],status['degraded_reasons'],status['outbox_files'],status['outbox_moved_total']),('delivering',[],0,0))   # a new sender configuration starts the counters again
+        self.assertEqual(self.files(),[])
+
 if __name__=='__main__':
     # Secret-bearing library assertion details are intentionally not printed.
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(GuardianProtocol)

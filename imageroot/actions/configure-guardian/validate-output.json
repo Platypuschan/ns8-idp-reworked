@@ -13,7 +13,12 @@
     "delivered_total",
     "pending",
     "quarantined",
-    "last_error"
+    "last_error",
+    "outbox_files",
+    "outbox_invalid",
+    "outbox_backlog",
+    "outbox_moved_total",
+    "degraded_reasons"
   ],
   "properties": {
     "enabled": {
@@ -26,7 +31,7 @@
         "delivering",
         "degraded"
       ],
-      "description": "configured_unverified: nothing delivered yet; delivering: Guardian accepted events and none wait; degraded: last run failed, events wait or were rejected"
+      "description": "configured_unverified: nothing delivered yet; delivering: Guardian accepted events and none wait; degraded: last run failed, events wait or were rejected, or the producer outbox is (nearly) full or holds invalid files (see degraded_reasons)"
     },
     "outbox_limit": {
       "const": 10000
@@ -70,6 +75,40 @@
         "null"
       ],
       "maxLength": 64
+    },
+    "outbox_files": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Files that occupy the Java producer budget (outbox_limit); the producer drops events when it is reached"
+    },
+    "outbox_invalid": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Files in the outbox that are not valid events (they stay until guardian-outbox-recover moves them)"
+    },
+    "outbox_backlog": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Well-formed events in the outbox that the last run did not import"
+    },
+    "outbox_moved_total": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Files moved to the quarantine directory by guardian-outbox-recover"
+    },
+    "degraded_reasons": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "last_run_failed",
+          "events_waiting",
+          "events_rejected",
+          "producer_outbox_full",
+          "producer_outbox_nearly_full",
+          "invalid_outbox_files",
+          "outbox_backlog"
+        ]
+      }
     }
   }
 }

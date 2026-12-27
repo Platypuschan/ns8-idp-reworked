@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Move unusable files out of the producer outbox into idp-guardian-outbox-invalid (never deletes).
+
+Usage: runagent guardian-outbox-recover [--limit N]
+Valid events stay for the importer. Run it when `get-guardian-status` reports
+`invalid_outbox_files` or `producer_outbox_full` under degraded_reasons.
+"""
+import json
+import os
+from pathlib import Path
+import sys
+import idpguardian
+if '--mapped' not in sys.argv:
+    os.execvp('podman',['podman','unshare',sys.executable,str(Path(__file__).resolve()),'--mapped',*sys.argv[1:]])
+limit=idpguardian.LIMIT
+if '--limit' in sys.argv:
+    limit=int(sys.argv[sys.argv.index('--limit')+1])
+result=idpguardian.quarantine_invalid(limit=limit)
+try:
+    current=idpguardian.delivery('.')
+    current['outbox_moved_total']=min(10**9,current.get('outbox_moved_total',0)+result['moved'])
+    idpguardian.atomic(Path('guardian')/idpguardian.DELIVERY_FILE,json.dumps(current))
+except OSError:
+    pass
+print(json.dumps(dict(result,quarantine=str(idpguardian.quarantine_directory()))))
