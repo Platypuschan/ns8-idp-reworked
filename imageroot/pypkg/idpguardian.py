@@ -363,8 +363,10 @@ def quarantine_invalid(directory=None, quarantine=None, owner=1000, limit=LIMIT)
     qfd = os.open(quarantine, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     moved = kept = 0
     try:
-        if len(os.listdir(qfd)) >= QUARANTINE_LIMIT:
+        room = QUARANTINE_LIMIT - len(os.listdir(qfd))
+        if room <= 0:
             raise OverflowError('the quarantine directory is full; inspect and remove its files by hand')
+        limit = min(limit, room)    # the total bound also holds inside this run
         lock = os.open('.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dfd)
         try:
             info = os.fstat(lock)
@@ -396,7 +398,7 @@ def quarantine_invalid(directory=None, quarantine=None, owner=1000, limit=LIMIT)
         finally: os.close(lock)
     finally:
         os.close(qfd); os.close(dfd)
-    return {'moved': moved, 'kept': kept}
+    return {'moved': moved, 'kept': kept, 'quarantine_full': moved >= room}
 
 
 def reset_storage(state=Path('.'), outbox_owner=1000, outbox=None):

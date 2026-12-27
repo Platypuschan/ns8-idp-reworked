@@ -71,7 +71,7 @@ class OutboxState(unittest.TestCase):
         good = self.good()
         before = {n: ((self.outbox / n).read_bytes(), (self.outbox / n).stat().st_mtime_ns) for n in bad}
         result = g.quarantine_invalid(self.outbox, self.state / 'invalid', owner=self.me)
-        self.assertEqual(result, {'moved': 36, 'kept': 1})
+        self.assertEqual(result, {'moved': 36, 'kept': 1, 'quarantine_full': False})
         self.assertTrue(good.exists(), 'a valid event is left for the importer')
         quarantine = self.state / 'invalid'
         self.assertEqual(sorted(p.name for p in quarantine.iterdir()), sorted(bad + ['stray.txt']))
@@ -102,6 +102,42 @@ class OutboxState(unittest.TestCase):
             for i in range(2): (q / f'x{i}').write_text('x')
             with self.assertRaises(OverflowError): g.quarantine_invalid(self.outbox, q, owner=self.me)
         finally: g.QUARANTINE_LIMIT = old
+
+    def _capped(self, cap, existing, invalid, limit=100, collide=False):
+        q = self.state / 'invalid'; q.mkdir(mode=0o700, exist_ok=True)
+        names = self.bad(invalid)
+        for i in range(existing):
+            n = names[0] if (collide and i == 0) else f'old{i}'
+            (q / n).write_text('older'); (q / n).chmod(0o600)
+        before = {n: (self.outbox / n).read_bytes() for n in names}
+        old = g.QUARANTINE_LIMIT; g.QUARANTINE_LIMIT = cap
+        try: result = g.quarantine_invalid(self.outbox, q, owner=self.me, limit=limit)
+        finally: g.QUARANTINE_LIMIT = old
+        return q, names, before, result
+
+    def test_total_cap_holds_inside_one_run_near_the_cap(self):
+        q, names, before, r = self._capped(cap=2, existing=1, invalid=2)
+        self.assertEqual(len(list(q.iterdir())), 2, 'never above the total bound')
+        self.assertEqual((r['moved'], r['quarantine_full']), (1, True))
+        left = [n for n in names if (self.outbox / n).exists()]
+        self.assertEqual(len(left), 1, 'the rest stays in the outbox, not deleted')
+        self.assertEqual((self.outbox / left[0]).read_bytes(), before[left[0]], 'content kept')
+
+    def test_total_cap_with_name_collision_and_repeat(self):
+        q, names, before, r = self._capped(cap=3, existing=2, invalid=3, collide=True)
+        self.assertEqual(len(list(q.iterdir())), 3)
+        self.assertEqual(r['moved'], 1)
+        self.assertEqual((q / names[0]).read_text(), 'older')
+        old = g.QUARANTINE_LIMIT; g.QUARANTINE_LIMIT = 3
+        try:
+            with self.assertRaises(OverflowError): g.quarantine_invalid(self.outbox, q, owner=self.me)
+        finally: g.QUARANTINE_LIMIT = old
+        self.assertEqual(len(list(q.iterdir())), 3)
+
+    def test_total_cap_exactly_fitting_is_not_full_reported_with_room_left(self):
+        q, names, before, r = self._capped(cap=5, existing=1, invalid=2)
+        self.assertEqual((r['moved'], len(list(q.iterdir()))), (2, 3))
+        self.assertFalse(r['quarantine_full'])
 
     def test_status_of_a_healthy_idle_outbox_is_unchanged(self):
         g.record_delivery(self.state, {'sent': 1, 'has_pending': False, 'quarantined': 0})
