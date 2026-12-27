@@ -1,3 +1,7 @@
+# 0.2.0-rc.4 – Renovate
+
+- Renovate pinnt die Basis-Images (PostgreSQL-Runtime, Keycloak) per Digest und meldet damit auch neue Builds desselben Tags mit Sicherheitsupdates. Keine Änderung am Modul selbst.
+
 # 0.2.0-rc.3 – PostgreSQL auf Alpine, Keycloak mit Sicherheitsupdates
 
 - PostgreSQL 18.7 läuft auf Alpine (statt Debian) mit aktuellen Alpine-Updates. Bestehende Instanzen werden beim Update einmalig per logischem Dump in ein neues Datenverzeichnis überführt (Update-Hook `75postgres-alpine`); der Dump bleibt bis zum erfolgreichen Restore als `state/idp.pg_dump.before-alpine` erhalten. Grund: andere C-Bibliothek, die Sortierung der Indizes unterscheidet sich, ein Datenverzeichnis darf nicht weiterverwendet werden. Backup und Restore (Dump) sind unverändert und lesen auch Sicherungen früherer Versionen.
