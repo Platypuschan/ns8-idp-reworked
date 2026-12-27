@@ -363,15 +363,17 @@ def quarantine_invalid(directory=None, quarantine=None, owner=1000, limit=LIMIT)
     qfd = os.open(quarantine, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     moved = kept = 0
     try:
-        room = QUARANTINE_LIMIT - len(os.listdir(qfd))
-        if room <= 0:
-            raise OverflowError('the quarantine directory is full; inspect and remove its files by hand')
-        limit = min(limit, room)    # the total bound also holds inside this run
         lock = os.open('.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dfd)
         try:
             info = os.fstat(lock)
             if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077: raise ValueError('unsafe outbox lock')
             fcntl.lockf(lock, fcntl.LOCK_EX)    # the same lock the importer and the Java producer take
+            # Remaining capacity is read UNDER the lock: concurrent recoveries serialize here, so
+            # the total bound cannot be overshot by two runs that both saw the same free room.
+            room = QUARANTINE_LIMIT - len(os.listdir(qfd))
+            if room <= 0:
+                raise OverflowError('the quarantine directory is full; inspect and remove its files by hand')
+            limit = min(limit, room)    # the total bound also holds inside this run
             names = [e.name for e in os.scandir(dfd) if e.name not in _NOT_COUNTED]
             now = time.time()
             for name in sorted(names)[:LIMIT + 1]:

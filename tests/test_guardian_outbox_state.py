@@ -134,6 +134,35 @@ class OutboxState(unittest.TestCase):
         finally: g.QUARANTINE_LIMIT = old
         self.assertEqual(len(list(q.iterdir())), 3)
 
+    def test_total_cap_holds_for_two_concurrent_recoveries(self):
+        """R3.1: capacity is read under the shared lock. Two real processes both reach the
+        capacity read together (barrier); a pre-lock read would let both move one file."""
+        import multiprocessing as mp, threading
+        ctx = mp.get_context('fork')
+        q = self.state / 'invalid'; q.mkdir(mode=0o700); (q / 'old').write_text('older'); (q / 'old').chmod(0o600)
+        self.bad(2)
+        barrier = ctx.Barrier(2); results = ctx.Queue()
+
+        def worker():
+            g.QUARANTINE_LIMIT = 2
+            real = os.listdir
+            def listdir(fd):
+                names = real(fd)
+                if isinstance(fd, int):
+                    try: barrier.wait(timeout=3)    # a lock holder times out here, the other proceeds
+                    except threading.BrokenBarrierError: pass
+                return names
+            g.os.listdir = listdir
+            try: results.put(g.quarantine_invalid(self.outbox, q, owner=self.me, limit=1)['moved'])
+            except OverflowError: results.put('full')
+        procs = [ctx.Process(target=worker) for _ in range(2)]
+        for pr in procs: pr.start()
+        for pr in procs: pr.join(timeout=40)
+        got = sorted(map(str, [results.get(timeout=2) for _ in procs]))
+        self.assertEqual(len(list(q.iterdir())), 2, 'cap 2 with 1 present: exactly one more, never 3')
+        self.assertEqual(got, ['1', 'full'], got)
+        self.assertEqual((q / 'old').read_text(), 'older')
+
     def test_total_cap_exactly_fitting_is_not_full_reported_with_room_left(self):
         q, names, before, r = self._capped(cap=5, existing=1, invalid=2)
         self.assertEqual((r['moved'], len(list(q.iterdir()))), (2, 3))
