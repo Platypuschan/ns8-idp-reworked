@@ -1,3 +1,7 @@
+# 0.2.0-rc.5 – Digest-Pins
+
+- Das PostgreSQL-Runtime-Image und das Maven-Build-Image sind per Digest gepinnt (Renovate-Pins). Keine Änderung am Verhalten.
+
 # 0.2.0-rc.4 – Renovate
 
 - Renovate pinnt die Basis-Images (PostgreSQL-Runtime, Keycloak) per Digest und meldet damit auch neue Builds desselben Tags mit Sicherheitsupdates. Keine Änderung am Modul selbst.

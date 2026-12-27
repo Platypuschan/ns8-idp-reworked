@@ -2,7 +2,7 @@
 # image carries a gosu binary built with an outdated Go standard library;
 # su-exec (same command line) replaces it. gosu is removed in its own layer,
 # otherwise image scanners still report the binary of the lower layer.
-FROM docker.io/library/postgres:18.7-alpine3.25
+FROM docker.io/library/postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 RUN apk upgrade --no-cache && apk add --no-cache su-exec
 RUN rm /usr/local/bin/gosu
 RUN ln -s /sbin/su-exec /usr/local/bin/gosu
