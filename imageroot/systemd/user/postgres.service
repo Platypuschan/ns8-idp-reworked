@@ -8,6 +8,9 @@ Description=PostgreSQL server
 BindsTo=idp.service
 After=idp.service
 Before=keycloak-init.service keycloak.service
+# Not while the pgdata volume is replaced from the migration archive
+# (update-module.d/75postgres-alpine)
+ConditionPathExists=!%E/state/postgres-alpine.restoring
 
 [Service]
 Environment=PODMAN_SYSTEMD_UNIT=%n

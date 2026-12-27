@@ -8,6 +8,9 @@ Description=Keycloak server
 BindsTo=idp.service
 Requires=keycloak-init.service
 After=idp.service postgres.service keycloak-init.service
+# While the Alpine database migration (update-module.d/75postgres-alpine) is
+# unfinished the writers must not start: they would initialize an empty database
+ConditionPathExists=!%E/state/postgres-alpine.phase
 
 [Service]
 Environment=PODMAN_SYSTEMD_UNIT=%n
