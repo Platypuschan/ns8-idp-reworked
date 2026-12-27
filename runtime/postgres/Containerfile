@@ -1,14 +1,8 @@
-# PostgreSQL runtime without the leftovers of the upstream image build:
-# - gnupg and its tools (only needed there to verify the gosu download) are removed,
-# - the gosu binary (built with an outdated Go standard library) is replaced by a
-#   small wrapper around setpriv (util-linux) with the same command line,
-# - current Debian security updates are applied. libc and the locales stay as
-#   shipped, so the collation of existing databases is unchanged.
-# gosu is removed in its own layer, otherwise image scanners still report the
-# binary of the lower layer.
-FROM docker.io/library/postgres:18.7-trixie
-RUN apt-get update && apt-get -y upgrade \
-    && apt-get -y purge --auto-remove gnupg dirmngr gpg gpg-agent gpgsm gpgconf \
-    && rm -rf /var/lib/apt/lists/*
+# PostgreSQL runtime with the current Alpine security updates. The upstream
+# image carries a gosu binary built with an outdated Go standard library;
+# su-exec (same command line) replaces it. gosu is removed in its own layer,
+# otherwise image scanners still report the binary of the lower layer.
+FROM docker.io/library/postgres:18.7-alpine3.25
+RUN apk upgrade --no-cache && apk add --no-cache su-exec
 RUN rm /usr/local/bin/gosu
-COPY gosu /usr/local/bin/gosu
+RUN ln -s /sbin/su-exec /usr/local/bin/gosu

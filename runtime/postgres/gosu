@@ -1,5 +1,0 @@
-#!/bin/sh
-# gosu USER COMMAND [ARGS...]: run COMMAND as USER (user name or numeric id)
-[ $# -ge 2 ] || { echo "Usage: gosu user-spec command [args]" >&2; exit 1; }
-user="$1"; shift
-exec setpriv --reuid="$user" --regid="$user" --init-groups -- "$@"

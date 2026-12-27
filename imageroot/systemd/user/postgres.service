@@ -14,12 +14,10 @@ Environment=PODMAN_SYSTEMD_UNIT=%n
 EnvironmentFile=%E/state/environment
 WorkingDirectory=%E/state
 Restart=always
-ExecStartPre=/bin/rm -f %t/postgres.ctr-id
-# The server sends the readiness notification itself: the Debian-based
-# image is built with systemd support.
+ExecStartPre=/bin/rm -f %t/postgres.pid %t/postgres.ctr-id
 ExecStart=/usr/bin/podman run \
     --detach \
-    --sdnotify=container \
+    --conmon-pidfile=%t/postgres.pid \
     --cidfile=%t/postgres.ctr-id \
     --cgroups=no-conmon \
     --pod-id-file=%t/idp.pod-id \
@@ -30,7 +28,10 @@ ExecStart=/usr/bin/podman run \
     --env-file=./passwords.env \
     ${POSTGRES_IMAGE} \
         postgres -c listen_addresses=127.0.0.1
+# TCP check: during the first initialization only a temporary server without a
+# network listener runs
+ExecStartPost=/usr/bin/timeout 120 /usr/bin/bash -c 'until podman exec postgres pg_isready --host=127.0.0.1 --username=keycloak --dbname=keycloak; do sleep 2; done'
 ExecStop=/usr/bin/podman stop --ignore --cidfile=%t/postgres.ctr-id -t 10
 ExecStopPost=/usr/bin/podman rm --ignore -f --cidfile=%t/postgres.ctr-id
-Type=notify
-NotifyAccess=all
+PIDFile=%t/postgres.pid
+Type=forking

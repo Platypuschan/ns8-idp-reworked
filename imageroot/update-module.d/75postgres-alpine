@@ -1,0 +1,50 @@
+#!/bin/bash
+
+#
+# Copyright (C) 2026 Nethesis S.r.l.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+# Versions up to 0.2.0-rc.2 ran PostgreSQL from the Debian image. The Alpine
+# image uses another C library, so its text sort order differs and a data
+# directory must not be reused (indexes would silently become wrong). The
+# database is moved with a logical dump: dump (old server still running),
+# new empty volume, restore. The dump stays in state/ until the restore
+# succeeded.
+
+set -Eeuo pipefail
+exec 1>&2
+
+marker="postgres-alpine"
+dump="idp.pg_dump"
+
+if [[ -e "${marker}" ]]; then
+    exit 0
+fi
+if [[ -z "${IDP_HOSTNAME:-}" ]] || ! podman volume exists pgdata; then
+    # Never configured, or a fresh module: nothing to migrate
+    touch "${marker}"
+    exit 0
+fi
+
+if ! podman exec postgres true 2>/dev/null; then
+    # Services are stopped: start only the old server for the dump
+    systemctl --user start idp.service postgres.service
+fi
+echo "Moving the Keycloak database to the Alpine PostgreSQL image"
+module-dump-state
+if [[ "${POSTGRES_IMAGE}" == *trixie* ]]; then
+    echo "POSTGRES_IMAGE still points to the Debian image; refusing to migrate" >&2
+    exit 1
+fi
+if [[ ! -s "${dump}" ]]; then
+    echo "The dump is empty; the database stays unchanged" >&2
+    exit 1
+fi
+cp --preserve=mode "${dump}" "${dump}.before-alpine"
+
+systemctl --user stop keycloak.service keycloak-init.service postgres.service
+# Restore into an empty volume (script of the restore action)
+bash "${AGENT_INSTALL_DIR:-${HOME}/.config}/actions/restore-module/40restore_database"
+touch "${marker}"
+rm -f "${dump}.before-alpine"
