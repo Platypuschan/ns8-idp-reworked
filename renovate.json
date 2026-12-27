@@ -166,6 +166,15 @@
       ],
       "overrideDatasource": "git-refs",
       "overridePackageName": "https://github.com/NethServer/ns8-github-actions"
+    },
+    {
+      "description": "Maven Central answers the shared addresses of the hosted Renovate with HTTP 429 (rate limiting): look the pom.xml dependencies up in Google's unthrottled Maven Central mirror",
+      "matchDatasources": [
+        "maven"
+      ],
+      "registryUrls": [
+        "https://maven-central.storage-download.googleapis.com/maven2"
+      ]
     }
   ]
 }
