@@ -29,9 +29,21 @@ ENV KC_DB=postgres \
 COPY --from=providers /providers/ /opt/keycloak/providers/
 RUN /opt/keycloak/bin/kc.sh build
 
-# The upstream image is already minimal (UBI micro) and runs as the
-# non-root keycloak user
+# The upstream image is UBI micro without a package manager: apply the
+# security updates of its RPM packages in a UBI build stage (dnf with the
+# upstream root file system as install root) and copy the result back. Only
+# packages with a published fix are updated, so nothing else changes.
+# ubi9 is deliberately not pinned: the point is to receive the current updates.
+FROM registry.access.redhat.com/ubi9/ubi:latest AS patch
+COPY --from=quay.io/keycloak/keycloak:26.8.4-0 / /rootfs
+RUN dnf -y --installroot=/rootfs --releasever=9 --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
+        update nss nss-softokn nss-softokn-freebl nss-sysinit nss-util nspr sqlite-libs \
+    && rm -rf /rootfs/var/cache/dnf /rootfs/var/log/dnf* /rootfs/var/log/hawkey.log
+
+# Runs as the non-root keycloak user
 FROM quay.io/keycloak/keycloak:26.8.4-0
+COPY --from=patch /rootfs/usr/lib64 /usr/lib64
+COPY --from=patch /rootfs/var/lib/rpm /var/lib/rpm
 # Copy only what kc.sh build changes, to keep the base layers shared
 COPY --from=builder /opt/keycloak/lib/quarkus/ /opt/keycloak/lib/quarkus/
 COPY --from=builder /opt/keycloak/providers/ /opt/keycloak/providers/

@@ -1,3 +1,8 @@
+# 0.2.0-rc.3 – PostgreSQL auf Alpine, Keycloak mit Sicherheitsupdates
+
+- PostgreSQL 18.7 läuft auf Alpine (statt Debian) mit aktuellen Alpine-Updates. Bestehende Instanzen werden beim Update einmalig per logischem Dump in ein neues Datenverzeichnis überführt (Update-Hook `75postgres-alpine`); der Dump bleibt bis zum erfolgreichen Restore als `state/idp.pg_dump.before-alpine` erhalten. Grund: andere C-Bibliothek, die Sortierung der Indizes unterscheidet sich, ein Datenverzeichnis darf nicht weiterverwendet werden. Backup und Restore (Dump) sind unverändert und lesen auch Sicherungen früherer Versionen.
+- Das Keycloak-Image erhält die Sicherheitsupdates der RPM-Pakete (nss, nspr, sqlite), die das Upstream-Image noch nicht enthält; eine UBI-Build-Stufe installiert sie in das Upstream-Dateisystem. Keycloak selbst bleibt unverändert.
+
 # 0.2.0-rc.2 – ehrliche Guardian-Statusanzeige, PostgreSQL-Runtime
 
 - `get-guardian-status` und `configure-guardian` melden, was der Sender wirklich weiß: `state` (`disabled`, `configured_unverified`, `delivering`, `degraded`), `end_to_end_verified` (wahr, sobald Guardian mindestens ein Ereignis mit der aktuellen Konfiguration bestätigt hat), Zeitpunkte von letztem Versuch und letzter Zustellung, Zähler, wartende und abgelehnte Ereignisse und die Fehlerklasse des letzten Laufs. Eine neue Konfiguration beginnt die Prüfung neu. Ob eine Adresse gesperrt wurde, entscheidet und zeigt Guardian.

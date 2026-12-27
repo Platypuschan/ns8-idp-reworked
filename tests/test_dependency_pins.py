@@ -27,13 +27,20 @@ class DependencyPinTests(unittest.TestCase):
 
     def test_postgres_runtime_recipe_replaces_gosu_in_its_own_layer(self):
         recipe = read('runtime/postgres/Containerfile')
-        self.assertIn('apt-get -y upgrade', recipe)
-        self.assertIn('purge --auto-remove gnupg', recipe)
+        self.assertIn('apk upgrade --no-cache', recipe)
         self.assertIn('RUN rm /usr/local/bin/gosu\n', recipe)
-        self.assertIn('COPY gosu /usr/local/bin/gosu', recipe)
-        self.assertNotIn('libc', recipe.replace('libc and the locales', ''))
-        wrapper = read('runtime/postgres/gosu')
-        self.assertIn('setpriv --reuid="$user" --regid="$user" --init-groups', wrapper)
+        self.assertIn('ln -s /sbin/su-exec /usr/local/bin/gosu', recipe)
+
+    def test_alpine_migration_runs_once_and_keeps_the_dump_until_restored(self):
+        hook = read('imageroot/update-module.d/75postgres-alpine')
+        self.assertIn('marker="postgres-alpine"', hook)
+        self.assertLess(hook.index('module-dump-state'), hook.index('restore-module/40restore_database'))
+        self.assertIn('before-alpine', hook)
+        self.assertLess(hook.index('restore-module/40restore_database'), hook.index('rm -f "${dump}.before-alpine"'))
+        self.assertLess(hook.index('75'[:0] + 'podman volume exists'), hook.index('module-dump-state'))
+        service = read('imageroot/systemd/user/postgres.service')
+        self.assertIn('Type=forking', service)
+        self.assertNotIn('sdnotify', service)
 
     def test_keycloak_version_equal_in_image_pom_and_tests(self):
         images = set(re.findall(r'keycloak/keycloak:(\d+\.\d+\.\d+)',
