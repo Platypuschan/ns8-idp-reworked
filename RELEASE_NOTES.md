@@ -1,7 +1,7 @@
 # Nächste Version (noch nicht veröffentlicht – die Nummer wird beim Release vergeben)
 
 - **Datenbank-Umzug auf Alpine-PostgreSQL (Update-Hook `75postgres-alpine`) abgesichert:** Vor dem letzten Dump werden Keycloak und Keycloak-Init stillgelegt und am Neustart gehindert, der alte Datenbankserver bleibt für den Dump erhalten. Der Dump wird vor jedem Eingriff als unveränderliches Original gesichert (`state/idp.pg_dump.original*`); eine dauerhafte Phasendatei hält fest, ob das Modul vorher lief. Nach einem Abbruch (auch bei fehlendem oder teilweise angelegtem Datenverzeichnis, auch wiederholt) setzt der nächste Lauf aus dem Original fort; die Marke wird erst nach geprüftem Import gesetzt. Ein vor dem Update gestopptes Modul bleibt auch nach einem Fehlversuch und Wiederholung gestoppt.
-- **Guardian-Status zeigt den Zustand der Ausgangswarteschlange:** Belegung des Producer-Ordners, ungültige Dateien und Rückstand erscheinen im Status; eine Kapazitätsstörung setzt den Zustand auf `degraded`. Die Aktion `guardian-outbox-recover` verschiebt ungültige Dateien begrenzt (je Lauf und insgesamt, auch innerhalb eines Laufs) in `state/guardian/invalid`, ohne zu löschen oder Zeitstempel zu ändern.
+- **Guardian-Status zeigt den Zustand der Ausgangswarteschlange:** Belegung des Producer-Ordners, ungültige Dateien und Rückstand erscheinen im Status; eine Kapazitätsstörung setzt den Zustand auf `degraded`. Das Hilfsprogramm `runagent guardian-outbox-recover` verschiebt ungültige Dateien begrenzt (je Lauf und insgesamt, auch innerhalb eines Laufs) in den Ordner `idp-guardian-outbox-invalid` neben dem Producer-Ordner, ohne zu löschen oder Zeitstempel zu ändern.
 
 # 0.2.0-rc.5 – Digest-Pins
 
