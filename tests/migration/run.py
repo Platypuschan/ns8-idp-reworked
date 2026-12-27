@@ -174,6 +174,13 @@ if a[:1]==['run'] and any('--name=restore-db' in x for x in a):
 os.execv('/usr/bin/podman',['/usr/bin/podman',*a])
 ''')
         p.chmod(0o755)
+        # failure injection for the final dump (before the archive exists)
+        d = b / 'module-dump-state'
+        d.write_text(f'''#!/bin/bash
+if [[ -f {str(self.state)}/inject-dump-fail ]]; then rm -f {str(self.state)}/inject-dump-fail; echo 'injected: dump fails' >&2; exit 42; fi
+exec {str(IMAGEROOT / 'bin' / 'module-dump-state')} "$@"
+''')
+        d.chmod(0o755)
         return b
 
     def run_hook(self, watch=True):
@@ -279,7 +286,39 @@ def case_recover(fx):
     fx.check(p.returncode == 0 and 'Moving the Keycloak database' not in p.stderr, 'hook after completion is a no-op')
 
 
-CASES = {'race': case_race, 'stopped': case_stopped, 'recover': case_recover}
+def _prearchive(fx, was_running):
+    label = 'prearchive-running' if was_running else 'prearchive-stopped'
+    base = fx.start_old()
+    if not was_running:
+        sc('stop', *UNITS)
+    fx.write_env(NEW_PG)
+    (fx.state / 'inject-dump-fail').touch()
+    p, _ = fx.run_hook(watch=False)
+    phase = (fx.state / 'postgres-alpine.phase').read_text() if (fx.state / 'postgres-alpine.phase').exists() else ''
+    fx.check(p.returncode == 42, f'{label}: dump fails before any archive exists (exit {p.returncode})')
+    fx.check(not (fx.state / 'idp.pg_dump.original').exists(), f'{label}: no archive yet')
+    fx.check(f'was_running={int(was_running)}' in phase, f'{label}: durable phase keeps the original run state ({phase.strip()!r})')
+    p, ev = fx.run_hook(watch=False)
+    fx.check(p.returncode == 0, f'{label}: retry succeeds (exit {p.returncode}; {p.stderr[-300:] if p.returncode else ""})')
+    time.sleep(5)
+    if was_running:
+        fx.final_checks(base, label)
+    else:
+        fx.check(all(active(u) in ('inactive', 'failed') for u in ('keycloak.service', 'postgres.service', 'idp.service')), f'{label}: module still stopped after the retry (no automatic activation)')
+        fx.check((fx.state / 'postgres-alpine').exists() and not (fx.state / 'postgres-alpine.phase').exists(), f'{label}: marker set, phase removed')
+        fx.final_checks(base, label + '-later-start')
+
+
+def case_prearchive_stopped(fx):
+    _prearchive(fx, False)
+
+
+def case_prearchive_running(fx):
+    _prearchive(fx, True)
+
+
+CASES = {'race': case_race, 'stopped': case_stopped, 'recover': case_recover,
+         'prearchive_stopped': case_prearchive_stopped, 'prearchive_running': case_prearchive_running}
 
 
 def main():

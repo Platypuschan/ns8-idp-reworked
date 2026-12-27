@@ -202,11 +202,31 @@ if [[ -z "${IDP_HOSTNAME:-}" ]] || ! podman volume exists pgdata; then
 fi
 
 echo "Moving the Keycloak database to the Alpine PostgreSQL image"
+# The state before the FIRST attempt is authoritative. A retry after an
+# interrupted attempt (e.g. failed dump before the archive exists) finds the
+# old server running because the attempt itself started it for the dump; it
+# must not read that as "the module was running".
 was_running=0
-if podman exec postgres true 2>/dev/null; then
+if [[ -e "${phase_file}" ]]; then
+    was_running="$(phase_value was_running || true)"
+    if [[ "${was_running}" != "0" && "${was_running}" != "1" ]]; then
+        echo "The phase file has no valid was_running value; the module stays stopped afterwards" >&2
+        was_running=0
+    fi
+elif podman exec postgres true 2>/dev/null; then
     was_running=1
 fi
 set_phase cutover "${was_running}"
+
+# A deliberate abort before anything is changed: writers may return (module
+# was running) or the server we started for the dump goes away again.
+abort_cutover() {
+    rm -f "${phase_file}"
+    if [[ "${was_running}" == "0" ]]; then
+        systemctl --user stop idp.service postgres.service keycloak.service keycloak-init.service || true
+    fi
+    exit 1
+}
 
 # 1. Close the writers. The unit files (ConditionPathExists on the phase file)
 # keep them from coming back; explicit stop plus verification covers the
@@ -214,8 +234,7 @@ set_phase cutover "${was_running}"
 systemctl --user daemon-reload
 if ! stop_units keycloak.service keycloak-init.service; then
     echo "A Keycloak writer is still active; the database stays unchanged" >&2
-    rm -f "${phase_file}"
-    exit 1
+    abort_cutover
 fi
 if [[ "${was_running}" == "0" ]]; then
     # Stopped before the update: start only the database server for the
@@ -230,8 +249,7 @@ assert_no_writer
 module-dump-state
 if [[ ! -s "${dump}" ]]; then
     echo "The dump is empty; the database stays unchanged" >&2
-    rm -f "${phase_file}"
-    exit 1
+    abort_cutover
 fi
 assert_no_writer
 podman exec postgres psql --host=127.0.0.1 --username=keycloak --dbname=keycloak -At \
