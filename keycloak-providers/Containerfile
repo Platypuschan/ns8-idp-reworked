@@ -34,7 +34,7 @@ RUN /opt/keycloak/bin/kc.sh build
 # upstream root file system as install root) and copy the result back. Only
 # packages with a published fix are updated, so nothing else changes.
 # ubi9 is deliberately not pinned: the point is to receive the current updates.
-FROM registry.access.redhat.com/ubi9/ubi:latest AS patch
+FROM registry.access.redhat.com/ubi9/ubi:latest@sha256:2d21cd0f4df65ece0483d3c4469887d09070077ebef20efb9f3da67016718096 AS patch
 COPY --from=quay.io/keycloak/keycloak:26.8.4-0 / /rootfs
 RUN dnf -y --installroot=/rootfs --releasever=9 --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
         update nss nss-softokn nss-softokn-freebl nss-sysinit nss-util nspr sqlite-libs \
