@@ -8,43 +8,262 @@
 # Versions up to 0.2.0-rc.2 ran PostgreSQL from the Debian image. The Alpine
 # image uses another C library, so its text sort order differs and a data
 # directory must not be reused (indexes would silently become wrong). The
-# database is moved with a logical dump: dump (old server still running),
-# new empty volume, restore. The dump stays in state/ until the restore
-# succeeded.
+# database is moved with a logical dump.
+#
+# Sequence (every step is repeatable, the durable phase file is the source of
+# truth):
+#   1. cutover   Stop every writer (keycloak, keycloak-init), prove that no
+#                client is connected, keep the old server for the final dump.
+#                keycloak.service and keycloak-init.service carry
+#                ConditionPathExists=!state/postgres-alpine.phase, so neither
+#                systemd restarts nor reboots start a writer on a half-moved
+#                database. postgres.service has the same condition on
+#                postgres-alpine.restoring while the volume is replaced.
+#   2. archived  The dump and its row counts are stored as an immutable
+#                original (idp.pg_dump.original*) before anything destructive.
+#   3. restoring The pgdata volume is replaced from the ORIGINAL archive. After
+#                any failure (missing volume, half initialized volume) the next
+#                run restores from the same archive again.
+#   4. The restored volume is verified against the recorded row counts; only
+#      then the marker is written and the phase and the original are removed.
 
 set -Eeuo pipefail
 exec 1>&2
 
 marker="postgres-alpine"
+phase_file="postgres-alpine.phase"
+restoring_flag="postgres-alpine.restoring"
 dump="idp.pg_dump"
+original="idp.pg_dump.original"
+original_sha="${original}.sha256"
+original_counts="${original}.counts"
+restore_script="${AGENT_INSTALL_DIR:-${HOME}/.config}/actions/restore-module/40restore_database"
 
+COUNTS_SQL="select table_name || ' ' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1"
+
+sync_dir() { sync -f . 2>/dev/null || sync; }
+
+set_phase() {
+    # $1 phase, $2 was_running (0/1)
+    printf 'phase=%s\nwas_running=%s\n' "$1" "$2" >"${phase_file}.tmp"
+    sync "${phase_file}.tmp" 2>/dev/null || true
+    mv -f "${phase_file}.tmp" "${phase_file}"
+    sync_dir
+}
+
+phase_value() {
+    sed -n "s/^$1=//p" "${phase_file}" 2>/dev/null | head -n1
+}
+
+unit_inactive() {
+    local unit
+    for unit in "$@"; do
+        if systemctl --user is-active --quiet "${unit}"; then
+            return 1
+        fi
+    done
+}
+
+# Stop units and wait until they are really inactive. A start request for a
+# dependent unit (restart policy, another action) can cancel a pending stop
+# job, so the stop is repeated.
+stop_units() {
+    local i
+    for ((i = 0; i < 20; i++)); do
+        systemctl --user stop "$@" || true
+        if unit_inactive "$@"; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "Could not stop: $*" >&2
+    return 1
+}
+
+wait_server_ready() {
+    local i
+    for ((i = 0; i < 120; i++)); do
+        if podman exec postgres pg_isready --host=127.0.0.1 --username=keycloak --dbname=keycloak >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "The old PostgreSQL server did not become ready" >&2
+    return 1
+}
+
+# Application clients of the keycloak database (everything but this check).
+client_connections() {
+    podman exec postgres psql --host=127.0.0.1 --username=keycloak --dbname=keycloak -Atc \
+        "select count(*) from pg_stat_activity where datname='keycloak' and backend_type='client backend' and pid <> pg_backend_pid()"
+}
+
+assert_no_writer() {
+    local i n=""
+    for ((i = 0; i < 30; i++)); do
+        n="$(client_connections)"
+        if [[ "${n}" == "0" ]]; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "${n} client connection(s) still use the database; refusing to dump" >&2
+    return 1
+}
+
+verify_restored_counts() {
+    local actual
+    actual="$(podman run --rm --network=none \
+        --volume=pgdata:/var/lib/postgresql \
+        --env-file=passwords.env \
+        --entrypoint=bash \
+        --env=COUNTS_SQL="${COUNTS_SQL}" \
+        "${POSTGRES_IMAGE}" -ceu '
+            su-exec postgres pg_ctl -D "${PGDATA}" -w -t 120 \
+                -o "-c listen_addresses= -c unix_socket_directories=/tmp" start >/dev/null
+            trap "su-exec postgres pg_ctl -D \"${PGDATA}\" -m fast -w stop >/dev/null" EXIT
+            su-exec postgres psql --host=/tmp --username=keycloak --dbname=keycloak -At -c "${COUNTS_SQL}"
+        ')"
+    if [[ "${actual}" != "$(cat "${original_counts}")" ]]; then
+        echo "The restored database does not match the original archive (row counts differ)" >&2
+        diff <(cat "${original_counts}") <(printf '%s\n' "${actual}") >&2 || true
+        return 1
+    fi
+}
+
+finish_success() {
+    local was_running="$1"
+    touch "${marker}"
+    sync_dir
+    rm -f "${phase_file}" "${phase_file}.tmp" "${restoring_flag}" "${dump}" "${dump}.tmp"
+    rm -f "${original}" "${original_sha}" "${original_counts}"
+    sync_dir
+    if [[ "${was_running}" == "1" ]]; then
+        # The new units and images take over; 80restart refreshes them again
+        systemctl --user start --no-block idp.service
+    else
+        # The module was stopped before the update: it stays stopped
+        systemctl --user stop idp.service postgres.service keycloak.service keycloak-init.service || true
+    fi
+}
+
+restore_from_original() {
+    local was_running="$1"
+    if [[ ! -s "${original}" ]]; then
+        echo "Recovery archive ${original} is missing" >&2
+        exit 1
+    fi
+    if [[ "$(sha256sum <"${original}")" != "$(cat "${original_sha}")" ]]; then
+        echo "Recovery archive ${original} does not match its checksum; refusing to use it" >&2
+        exit 1
+    fi
+    set_phase restoring "${was_running}"
+    # postgres.service refuses to start while the volume is being replaced
+    touch "${restoring_flag}"
+    sync_dir
+    stop_units keycloak.service keycloak-init.service postgres.service
+    # 40restore_database consumes its input file: always hand it a copy
+    rm -f "${dump}"
+    cp --preserve=mode "${original}" "${dump}"
+    bash "${restore_script}"
+    verify_restored_counts
+    finish_success "${was_running}"
+}
+
+# A finished migration only has leftovers to remove (a crash between the
+# marker and the clean-up must not keep the writers blocked)
 if [[ -e "${marker}" ]]; then
+    rm -f "${phase_file}" "${phase_file}.tmp" "${restoring_flag}" "${original}" "${original_sha}" "${original_counts}"
     exit 0
 fi
+
+# Refuse to start anything before the final image is known to be Alpine
+if [[ "${POSTGRES_IMAGE:-}" == *trixie* ]]; then
+    echo "POSTGRES_IMAGE still points to the Debian image; refusing to migrate" >&2
+    exit 1
+fi
+
+# Recovery: an earlier run archived the database. The archive alone decides,
+# whatever state the pgdata volume is in (missing, empty, half restored).
+if [[ -e "${original}" ]]; then
+    echo "Resuming the interrupted database migration from ${original}"
+    restore_from_original "$(phase_value was_running || true)"
+    exit 0
+fi
+
 if [[ -z "${IDP_HOSTNAME:-}" ]] || ! podman volume exists pgdata; then
+    if [[ -e "${phase_file}" ]]; then
+        echo "An earlier migration stopped in phase $(phase_value phase) without archive and without database volume; manual recovery is required" >&2
+        exit 1
+    fi
     # Never configured, or a fresh module: nothing to migrate
     touch "${marker}"
     exit 0
 fi
 
-if ! podman exec postgres true 2>/dev/null; then
-    # Services are stopped: start only the old server for the dump
-    systemctl --user start idp.service postgres.service
-fi
 echo "Moving the Keycloak database to the Alpine PostgreSQL image"
-module-dump-state
-if [[ "${POSTGRES_IMAGE}" == *trixie* ]]; then
-    echo "POSTGRES_IMAGE still points to the Debian image; refusing to migrate" >&2
-    exit 1
+# The state before the FIRST attempt is authoritative. A retry after an
+# interrupted attempt (e.g. failed dump before the archive exists) finds the
+# old server running because the attempt itself started it for the dump; it
+# must not read that as "the module was running".
+was_running=0
+if [[ -e "${phase_file}" ]]; then
+    was_running="$(phase_value was_running || true)"
+    if [[ "${was_running}" != "0" && "${was_running}" != "1" ]]; then
+        echo "The phase file has no valid was_running value; the module stays stopped afterwards" >&2
+        was_running=0
+    fi
+elif podman exec postgres true 2>/dev/null; then
+    was_running=1
 fi
+set_phase cutover "${was_running}"
+
+# A deliberate abort before anything is changed: writers may return (module
+# was running) or the server we started for the dump goes away again.
+abort_cutover() {
+    rm -f "${phase_file}"
+    if [[ "${was_running}" == "0" ]]; then
+        systemctl --user stop idp.service postgres.service keycloak.service keycloak-init.service || true
+    fi
+    exit 1
+}
+
+# 1. Close the writers. The unit files (ConditionPathExists on the phase file)
+# keep them from coming back; explicit stop plus verification covers the
+# processes that are running right now.
+systemctl --user daemon-reload
+if ! stop_units keycloak.service keycloak-init.service; then
+    echo "A Keycloak writer is still active; the database stays unchanged" >&2
+    abort_cutover
+fi
+if [[ "${was_running}" == "0" ]]; then
+    # Stopped before the update: start only the database server for the
+    # final dump, never the writers (dependencies are not followed).
+    systemctl --user --job-mode=ignore-dependencies start idp.service
+    systemctl --user --job-mode=ignore-dependencies start postgres.service
+fi
+wait_server_ready
+assert_no_writer
+
+# 2. Final dump and immutable original archive
+module-dump-state
 if [[ ! -s "${dump}" ]]; then
     echo "The dump is empty; the database stays unchanged" >&2
-    exit 1
+    abort_cutover
 fi
-cp --preserve=mode "${dump}" "${dump}.before-alpine"
+assert_no_writer
+podman exec postgres psql --host=127.0.0.1 --username=keycloak --dbname=keycloak -At \
+    -c "${COUNTS_SQL}" >"${original_counts}.tmp"
+sha256sum <"${dump}" >"${original_sha}.tmp"
+cp --preserve=mode "${dump}" "${original}.tmp"
+chmod 0400 "${original}.tmp"
+sync "${original}.tmp" "${original_sha}.tmp" "${original_counts}.tmp" 2>/dev/null || true
+mv -f "${original_counts}.tmp" "${original_counts}"
+mv -f "${original_sha}.tmp" "${original_sha}"
+# The archive is complete and verified only when its final name appears
+mv -f "${original}.tmp" "${original}"
+sync_dir
+set_phase archived "${was_running}"
 
-systemctl --user stop keycloak.service keycloak-init.service postgres.service
-# Restore into an empty volume (script of the restore action)
-bash "${AGENT_INSTALL_DIR:-${HOME}/.config}/actions/restore-module/40restore_database"
-touch "${marker}"
-rm -f "${dump}.before-alpine"
+# 3. Replace the volume from the original
+restore_from_original "${was_running}"

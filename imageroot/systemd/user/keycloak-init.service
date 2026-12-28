@@ -15,6 +15,9 @@ After=idp.service postgres.service
 Requires=postgres.service
 Before=keycloak.service
 ConditionPathExists=!%E/state/ns8-agent.json
+# While the Alpine database migration (update-module.d/75postgres-alpine) is
+# unfinished the writers must not start: they would initialize an empty database
+ConditionPathExists=!%E/state/postgres-alpine.phase
 
 [Service]
 Type=oneshot

@@ -24,6 +24,15 @@ def outbox_directory():
     cannot read a directory owned by a subuid, so the update would abort.
     """
     return Path(os.environ.get('GUARDIAN_OUTBOX_DIR') or Path.home() / '.local/share/idp-guardian-outbox')
+
+def quarantine_directory():
+    """Where recovery moves unusable outbox files (never deleted, never leaves the host).
+
+    Beside the outbox, not inside it: only the outbox counts against the producer budget."""
+    return outbox_directory().parent / (outbox_directory().name + '-invalid')
+
+
+QUARANTINE_LIMIT = 100000
 LISTENER = 'ns8-guardian'
 
 
@@ -137,8 +146,7 @@ DELIVERY_FILE = 'delivery.json'
 
 def delivery(state=Path('.')):
     """Result of the sender's runs since the last (re)configuration."""
-    empty = {'last_attempt_at': None, 'last_delivered_at': None, 'delivered_total': 0,
-             'pending': 0, 'quarantined': 0, 'last_error': None}
+    empty = delivery_empty()
     try:
         with open(Path(state)/'guardian'/DELIVERY_FILE) as stream:
             data = json.load(stream)
@@ -150,7 +158,9 @@ def delivery(state=Path('.')):
     for key in ('last_attempt_at', 'last_delivered_at'):
         if isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool):
             result[key] = float(data[key])
-    for key, limit in (('delivered_total', 10**9), ('pending', 1), ('quarantined', 10**9)):
+    for key, limit in (('delivered_total', 10**9), ('pending', 1), ('quarantined', 10**9),
+                       ('outbox_files', 10**7), ('outbox_invalid', 10**7), ('outbox_backlog', 10**7),
+                       ('outbox_moved_total', 10**9)):
         if isinstance(data.get(key), int) and not isinstance(data.get(key), bool) and 0 <= data[key] <= limit:
             result[key] = data[key]
     if isinstance(data.get('last_error'), str):
@@ -174,6 +184,9 @@ def record_delivery(state, result=None, error=None, now=None):
             current['delivered_total'] += sent
         current['pending'] = 1 if result.get('has_pending') else 0
         current['quarantined'] = int(result.get('quarantined', 0))
+        for key in ('outbox_files', 'outbox_invalid', 'outbox_backlog'):
+            if key in result:
+                current[key] = max(0, int(result[key]))
     directory = private_directory(state/'guardian')
     atomic(directory/DELIVERY_FILE, json.dumps(current))
 
@@ -190,10 +203,29 @@ def status(state=Path('.')):
     result = {'enabled': enabled, 'state': 'disabled', 'outbox_limit': LIMIT, 'spool_limit': LIMIT,
               'end_to_end_verified': False}
     result.update(delivery(state))
+    result['degraded_reasons'] = []
     if not enabled:
         result.update(delivery_empty())
+        result['degraded_reasons'] = []
         return result
-    if result['last_error'] or result['pending'] or result['quarantined']:
+    reasons = result['degraded_reasons']
+    if result['last_error']:
+        reasons.append('last_run_failed')
+    if result['pending']:
+        reasons.append('events_waiting')
+    if result['quarantined']:
+        reasons.append('events_rejected')
+    # The Java producer drops events once the outbox holds LIMIT files. Files that are
+    # not valid events keep occupying it until an operator inspects them.
+    if result['outbox_files'] >= LIMIT:
+        reasons.append('producer_outbox_full')
+    elif result['outbox_files'] >= LIMIT * 9 // 10:
+        reasons.append('producer_outbox_nearly_full')
+    if result['outbox_invalid']:
+        reasons.append('invalid_outbox_files')
+    if result['outbox_backlog']:
+        reasons.append('outbox_backlog')
+    if reasons:
         result['state'] = 'degraded'
     elif result['delivered_total'] > 0:
         result['state'] = 'delivering'
@@ -205,7 +237,8 @@ def status(state=Path('.')):
 
 def delivery_empty():
     return {'last_attempt_at': None, 'last_delivered_at': None, 'delivered_total': 0,
-            'pending': 0, 'quarantined': 0, 'last_error': None}
+            'pending': 0, 'quarantined': 0, 'last_error': None,
+            'outbox_files': 0, 'outbox_invalid': 0, 'outbox_backlog': 0, 'outbox_moved_total': 0}
 
 
 def reconcile_configured(kc, realm, state=Path('.')):
@@ -223,16 +256,66 @@ def reconcile(kc, realm, enabled):
         kc.put(path, {'eventsListeners':desired})
 
 
+def _read_outbox_event(dfd, name, owner):
+    """The checked content of one outbox file; ValueError/TypeError/OSError if it is not an event."""
+    import uuid
+    if str(uuid.UUID(name[:-5]))+'.json' != name: raise ValueError('invalid filename')
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    try:
+        before = os.fstat(fd)
+        if (not stat.S_ISREG(before.st_mode) or before.st_uid != owner or before.st_mode & 0o077
+                or before.st_nlink != 1 or not 1 <= before.st_size <= 1024):
+            raise ValueError('unsafe event file')
+        raw = os.read(fd, 1025)
+        def unique(pairs):
+            result = {}
+            for key,value in pairs:
+                if key in result: raise ValueError('duplicate JSON field')
+                result[key]=value
+            return result
+        event = json.loads(raw, object_pairs_hook=unique)
+        if not isinstance(event,dict) or event.get('id')+'.json' != name: raise ValueError('immutable filename required')
+        after = os.fstat(fd)
+        linked = os.stat(name,dir_fd=dfd,follow_symlinks=False)
+        signature=lambda s:(s.st_ino,s.st_dev,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+        if signature(before)!=signature(after) or signature(before)!=signature(linked): raise ValueError('event changed')
+        return event
+    finally:
+        os.close(fd)
+
+
+# Names the Java producer does not count against its budget
+_NOT_COUNTED = ('.lock', 'enabled')
+
+
+def outbox_census(directory, owner=1000):
+    """(files that occupy the producer budget, bounded by LIMIT+1; of them well-formed event names)."""
+    import itertools
+    import uuid
+    directory = private_directory(directory, owner=owner)
+    total = named = 0
+    with os.scandir(directory) as entries:
+        for entry in itertools.islice(entries, LIMIT + 1 + len(_NOT_COUNTED)):
+            if entry.name in _NOT_COUNTED: continue
+            total += 1
+            try:
+                if entry.name.endswith('.json') and str(uuid.UUID(entry.name[:-5]))+'.json' == entry.name: named += 1
+            except ValueError: pass
+    return total, named
+
+
 def import_outbox(directory, spool, owner=1000, batch=100):
     """Import immutable private files, then unlink only after SQLite FULL commit.
 
     Invalid files remain bounded in-place for operator inspection, never leaked
-    into logs. Java temporary/crash leftovers also consume the producer budget.
+    into logs. Java temporary/crash leftovers also consume the producer budget:
+    the result reports what still occupies the outbox (``outbox_files``), which of
+    it is unusable (``invalid``) and how many well-formed events still wait
+    (``outbox_backlog``). ``quarantine_invalid`` is the operator recovery.
     Caller runs via podman unshare (same host UID/network, mapped file access).
     """
     import fcntl
     import itertools
-    import uuid
     directory = private_directory(directory, owner=owner)
     dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     imported = invalid = 0
@@ -248,36 +331,76 @@ def import_outbox(directory, spool, owner=1000, batch=100):
                     if imported >= batch: break
                     name = entry.name
                     if not name.endswith('.json'): continue
-                    fd = None
                     try:
-                        if str(uuid.UUID(name[:-5]))+'.json' != name: raise ValueError('invalid filename')
-                        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
-                        before = os.fstat(fd)
-                        if (not stat.S_ISREG(before.st_mode) or before.st_uid != owner or before.st_mode & 0o077
-                                or before.st_nlink != 1 or not 1 <= before.st_size <= 1024):
-                            raise ValueError('unsafe event file')
-                        raw = os.read(fd, 1025)
-                        def unique(pairs):
-                            result = {}
-                            for key,value in pairs:
-                                if key in result: raise ValueError('duplicate JSON field')
-                                result[key]=value
-                            return result
-                        event = json.loads(raw, object_pairs_hook=unique)
-                        if not isinstance(event,dict) or event.get('id')+'.json' != name: raise ValueError('immutable filename required')
-                        after = os.fstat(fd)
-                        linked = os.stat(name,dir_fd=dfd,follow_symlinks=False)
-                        signature=lambda s:(s.st_ino,s.st_dev,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
-                        if signature(before)!=signature(after) or signature(before)!=signature(linked): raise ValueError('event changed')
+                        event = _read_outbox_event(dfd, name, owner)
                         spool.enqueue_event(event)  # real durable commit, preserves ID and time
                         os.unlink(name, dir_fd=dfd); os.fsync(dfd); imported += 1
                     except OverflowError: break
                     except (ValueError,TypeError,OSError): invalid += 1
-                    finally:
-                        if fd is not None: os.close(fd)
+            files, named = outbox_census(directory, owner)
         finally: os.close(lock)
     finally: os.close(dfd)
-    return {'imported':imported,'invalid':invalid}
+    # unusable = everything that is not a well-formed name plus files whose content failed the check
+    unusable = (files - named) + invalid
+    return {'imported':imported,'invalid':unusable,'outbox_files':files,'outbox_invalid':unusable,
+            'outbox_backlog':max(0, named - invalid)}
+
+
+def quarantine_invalid(directory=None, quarantine=None, owner=1000, limit=LIMIT):
+    """Operator recovery: move unusable files out of the producer outbox, keep them for inspection.
+
+    Nothing is deleted or rewritten: ``rename`` keeps content, owner and modification time. Valid
+    events are left for the importer. Bounded by ``limit`` per run and by QUARANTINE_LIMIT in total.
+    """
+    import fcntl
+    directory = private_directory(directory or outbox_directory(), owner=owner)
+    quarantine = Path(quarantine or quarantine_directory())
+    if not quarantine.exists():
+        quarantine.mkdir(mode=0o700)
+        os.chown(quarantine, owner, owner)    # same owner as the outbox (the mapped Keycloak UID)
+    quarantine = private_directory(quarantine, owner=owner)
+    dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    qfd = os.open(quarantine, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    moved = kept = 0
+    try:
+        lock = os.open('.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dfd)
+        try:
+            info = os.fstat(lock)
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077: raise ValueError('unsafe outbox lock')
+            fcntl.lockf(lock, fcntl.LOCK_EX)    # the same lock the importer and the Java producer take
+            # Remaining capacity is read UNDER the lock: concurrent recoveries serialize here, so
+            # the total bound cannot be overshot by two runs that both saw the same free room.
+            room = QUARANTINE_LIMIT - len(os.listdir(qfd))
+            if room <= 0:
+                raise OverflowError('the quarantine directory is full; inspect and remove its files by hand')
+            limit = min(limit, room)    # the total bound also holds inside this run
+            names = [e.name for e in os.scandir(dfd) if e.name not in _NOT_COUNTED]
+            now = time.time()
+            for name in sorted(names)[:LIMIT + 1]:
+                if moved >= limit: break
+                try:
+                    if name.startswith('.event-') and name.endswith('.tmp'):
+                        # a producer temporary file is only abandoned long after its write
+                        if now - os.lstat(name, dir_fd=dfd).st_mtime < 3600: kept += 1; continue
+                        raise ValueError('abandoned temporary file')
+                    if not name.endswith('.json'): raise ValueError('not an event file name')
+                    _read_outbox_event(dfd, name, owner)
+                    kept += 1
+                except (ValueError, TypeError, OSError):
+                    target = name
+                    while True:
+                        try:
+                            os.stat(target, dir_fd=qfd, follow_symlinks=False)
+                            target = '%s.%d' % (name, int(now * 1000)) if target == name else target + 'x'
+                        except FileNotFoundError:
+                            break
+                    os.rename(name, target, src_dir_fd=dfd, dst_dir_fd=qfd)
+                    moved += 1
+            os.fsync(qfd); os.fsync(dfd)
+        finally: os.close(lock)
+    finally:
+        os.close(qfd); os.close(dfd)
+    return {'moved': moved, 'kept': kept, 'quarantine_full': moved >= room}
 
 
 def reset_storage(state=Path('.'), outbox_owner=1000, outbox=None):

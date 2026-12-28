@@ -17,7 +17,8 @@ try:
     sent=spool.flush(current['endpoint'],token,limit=100)
     result=idpguardian.import_outbox(idpguardian.outbox_directory(),spool)
     sent+=spool.flush(current['endpoint'],token,limit=100)
-    outcome=dict(result,sent=sent,quarantined=spool.quarantine_count(),has_pending=bool(spool.pending(1)))
+    outcome=dict(result,sent=sent,quarantined=spool.quarantine_count(),
+                 has_pending=bool(spool.pending(1)) or result.get('outbox_backlog',0)>0)
     idpguardian.record_delivery('.',outcome)
     print(json.dumps(outcome))
 except Exception as error:

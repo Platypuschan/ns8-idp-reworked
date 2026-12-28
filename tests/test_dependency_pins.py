@@ -31,14 +31,18 @@ class DependencyPinTests(unittest.TestCase):
         self.assertIn('RUN rm /usr/local/bin/gosu\n', recipe)
         self.assertIn('ln -s /sbin/su-exec /usr/local/bin/gosu', recipe)
 
-    def test_alpine_migration_runs_once_and_keeps_the_dump_until_restored(self):
+    def test_alpine_migration_contract_is_present(self):
+        # Behavior is proven by tests/migration/run.py (real runtime); these are
+        # cheap guards that the pieces it relies on stay wired.
         hook = read('imageroot/update-module.d/75postgres-alpine')
         self.assertIn('marker="postgres-alpine"', hook)
-        self.assertLess(hook.index('module-dump-state'), hook.index('restore-module/40restore_database'))
-        self.assertIn('before-alpine', hook)
-        self.assertLess(hook.index('restore-module/40restore_database'), hook.index('rm -f "${dump}.before-alpine"'))
-        self.assertLess(hook.index('75'[:0] + 'podman volume exists'), hook.index('module-dump-state'))
+        self.assertIn('idp.pg_dump.original', hook)
+        self.assertIn('verify_restored_counts', hook)
+        self.assertLess(hook.index('assert_no_writer\n\n# 2.'), hook.index('module-dump-state\nif'))
+        for unit in ('keycloak', 'keycloak-init'):
+            self.assertIn('ConditionPathExists=!%E/state/postgres-alpine.phase', read(f'imageroot/systemd/user/{unit}.service'))
         service = read('imageroot/systemd/user/postgres.service')
+        self.assertIn('ConditionPathExists=!%E/state/postgres-alpine.restoring', service)
         self.assertIn('Type=forking', service)
         self.assertNotIn('sdnotify', service)
 
