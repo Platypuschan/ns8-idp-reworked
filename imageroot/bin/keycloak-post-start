@@ -14,7 +14,9 @@
 # - a module client exists only while the module is bound to the user
 #   domain of the realm;
 # - the SMTP settings follow the node smarthost;
-# - the access policies of the clients are complete.
+# - the access policies of the clients are complete;
+# - the certificate sign-in of releases up to 0.1.4-rc.9 is removed: with
+#   its authenticator gone, a realm still bound to it refuses every login.
 #
 
 import os
@@ -23,6 +25,7 @@ import sys
 import agent
 import agent.ldapproxy
 import idpaccess
+import idpcertremoval
 import idpguardian
 from pathlib import Path
 import idprealm
@@ -85,5 +88,16 @@ with idprealm.realms_lock():
 
         print(f"Applying SMTP settings to realm {realm}", file=sys.stderr)
         kc.put(f"/{realm}", {"smtpServer": smtp_server})
+
+        try:
+            idpcertremoval.remove_realm_settings(kc, realm, idprealm.LDAP_COMPONENT_NAME)
+        except Exception as ex:
+            # Try again at the next start; the other realms are still cleaned
+            print(agent.SD_WARNING + f"Cannot remove the certificate sign-in settings of realm {realm}: {ex}", file=sys.stderr)
+
+    try:
+        idpcertremoval.remove_route_settings()
+    except Exception as ex:
+        print(agent.SD_WARNING + f"Cannot remove the certificate settings of the routes: {ex}", file=sys.stderr)
 
     restore_pending.unlink(missing_ok=True)
