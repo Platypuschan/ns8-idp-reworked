@@ -13,6 +13,7 @@ import sys
 import urllib.parse
 
 import agent
+import idpsettings
 
 ATTRIBUTE_PREFIX = 'ns8.x509.'
 FLOW = 'ns8 certificate browser'
@@ -94,14 +95,18 @@ def clean_route(route, instance):
 def _own_route(instance):
     """The route as configure-module writes it, for a route that get-route
     cannot read: Traefik disables the routers of a hostname whose TLS options
-    disagree (the admin route was rewritten, the main one still names the
-    removed option), and get-route then returns nothing."""
-    if instance != os.environ['MODULE_ID'] or not os.environ.get('IDP_HOSTNAME'):
+    disagree (one route was rewritten, the other still names the removed
+    option), and get-route then returns nothing."""
+    admin = instance == os.environ['MODULE_ID'] + '-admin'
+    if not os.environ.get('IDP_HOSTNAME') or (admin and not idpsettings.get('restrict_admin_console')):
         return None
-    return {'instance': instance, 'url': 'http://127.0.0.1:' + os.environ['TCP_PORT'],
-            'host': os.environ['IDP_HOSTNAME'], 'http2https': True,
-            'lets_encrypt': os.environ.get('IDP_LETS_ENCRYPT', '0') == '1',
-            'client_certificates': False, 'headers': {}}
+    route = {'instance': instance, 'url': 'http://127.0.0.1:' + os.environ['TCP_PORT'],
+             'host': os.environ['IDP_HOSTNAME'], 'http2https': True,
+             'lets_encrypt': os.environ.get('IDP_LETS_ENCRYPT', '0') == '1',
+             'client_certificates': False, 'headers': {}}
+    if admin:  # like idp_routes.restrict_admin
+        route.update(path='/admin', ip_allowlist=['127.0.0.1/32', '::1/128'])
+    return route
 
 
 def remove_route_settings():
@@ -109,9 +114,10 @@ def remove_route_settings():
     and headers, one after the other (set-route is not safe in parallel), then
     delete the proxy secret. Return True when the routes are clean."""
     clean = True
-    for suffix in ('', '-admin'):
-        instance = os.environ['MODULE_ID'] + suffix
-        route = agent.get_route(instance)
+    # Read both before writing: rewriting one route hides the other (see _own_route)
+    routes = {instance: agent.get_route(instance)
+              for instance in (os.environ['MODULE_ID'], os.environ['MODULE_ID'] + '-admin')}
+    for instance, route in routes.items():
         if route:
             if not _stale_route(route):
                 continue

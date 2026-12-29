@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = ROOT / 'imageroot'
+sys.path.append(str(IMAGE / 'pypkg'))
 
 
 class Agent(types.ModuleType):
@@ -140,6 +141,36 @@ class RouteTests(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
+    def disagreeing_routes_are_unreadable(self):
+        """Seen on a real node: while the routers of one hostname name different TLS options,
+        get-route returns nothing for them."""
+        read = self.agent.get_route
+
+        def get_route(instance):
+            options = {bool(r.get('client_certificates')) for r in self.agent.routes.values()}
+            return {} if len(options) > 1 else read(instance)
+        self.agent.get_route = get_route
+
+    def assert_both_clean(self):
+        self.assertEqual(sorted(self.agent.routes), ['idp1', 'idp1-admin'])
+        for route in self.agent.routes.values():
+            self.assertIs(route['client_certificates'], False)
+            self.assertNotIn('X-NS8-X509-Proxy', route['headers'].get('request', {}))
+        self.assertEqual(self.agent.routes['idp1-admin']['path'], '/admin')
+        self.assertTrue(self.agent.routes['idp1-admin']['ip_allowlist'])
+
+    def test_admin_route_is_cleaned_although_rewriting_the_main_route_hides_it(self):
+        self.disagreeing_routes_are_unreadable()
+        self.assertTrue(load(self.agent).remove_route_settings())
+        self.assert_both_clean()
+        self.assertEqual(self.agent.routes['idp1-admin']['headers'], {'request': {'X-Keep': 'yes'}})
+
+    def test_already_disagreeing_routes_are_both_rebuilt(self):
+        self.agent.routes['idp1'].update(client_certificates=False, headers={})
+        self.disagreeing_routes_are_unreadable()
+        self.assertTrue(load(self.agent).remove_route_settings())
+        self.assert_both_clean()
+
     def test_routes_lose_option_and_headers_but_keep_the_rest(self):
         self.assertTrue(load(self.agent).remove_route_settings())
         self.assertEqual([w['instance'] for w in self.agent.written], ['idp1', 'idp1-admin'])
@@ -187,6 +218,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(main['headers'], {})
 
     def test_missing_admin_route_is_not_invented(self):
+        os.environ['IDP_RESTRICT_ADMIN_CONSOLE'] = '0'
         del self.agent.routes['idp1-admin']
         load(self.agent).remove_route_settings()
         self.assertEqual([w['instance'] for w in self.agent.written], ['idp1'])
