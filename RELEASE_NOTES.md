@@ -1,3 +1,9 @@
+# 0.2.1 – Stable
+
+- Inhaltlich wie 0.2.0: keine Änderung am Modul, an den Sicherheits- und Kompatibilitätseigenschaften oder an den Update-Wegen. Der Abschnitt zu 0.2.0 gilt unverändert.
+- Grund für die neue Nummer: Beim Veröffentlichen von 0.2.0 bestand bereits ein Git-Tag `0.2.0` auf einem älteren Commit. Die Images von 0.2.0 stammen vom geprüften Stand, der Git-Tag verweist aber nicht darauf. Bitte 0.2.1 verwenden.
+- Die Veröffentlichung bricht jetzt vor dem ersten Schreibzugriff ab, wenn der Git-Tag oder ein Release der Version schon existiert oder sich das nicht prüfen lässt.
+
 # 0.2.0 – Stable
 
 Erste stabile Version der 0.2-Reihe. Das Modul entspricht funktional 0.2.0-rc.6; die Änderungen der Release Candidates stehen darunter.

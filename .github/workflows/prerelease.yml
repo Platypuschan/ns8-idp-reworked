@@ -109,6 +109,20 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -Eeuo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo "Invalid VERSION" >&2; exit 64; }
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid GITHUB_SHA" >&2; exit 64; }
+          # `gh release create --target` does not move an existing Git tag: the release
+          # would name the tested commit while its tag stays on another one. Refuse any
+          # existing tag or release before the first write. Both lists answer with
+          # success when nothing matches, so every error (403, 429, network) stops here.
+          refs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$VERSION" <<<"$refs"; then
+            echo "Git tag $VERSION already exists: choose a new VERSION" >&2; exit 1
+          fi
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -Fxq "$VERSION" <<<"$releases"; then
+            echo "A release $VERSION already exists (draft or published): check it before publishing" >&2; exit 1
+          fi
           printf '%s' "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Inspect all destination tags before copying anything. Existing versions are immutable.
           for destination in "${IMAGE%:*}:$VERSION" "$RUNTIME:$VERSION" "$POSTGRES:$VERSION"; do
