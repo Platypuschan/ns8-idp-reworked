@@ -3,7 +3,7 @@
 Erste stabile Version der 0.2-Reihe. Das Modul entspricht funktional 0.2.0-rc.6; die Änderungen der Release Candidates stehen darunter.
 
 - Gegenüber 0.1.3 entfallen die Anwendungsgeräte, die zentrale MFA, die Zertifikatsanmeldung, föderierte IdPs und das Konto-Theme `ns8`.
-- **Update:** Instanzen mit einer Version vor 0.1.4-rc.13 (auch 0.1.3) zuerst auf 0.1.4-rc.18 aktualisieren, danach auf 0.2.0; 0.2.0 enthält den Aufräumschritt für die entfallenen Funktionen nicht mehr.
+- **Update:** Von 0.1.3 direkt auf 0.2.0. War die Zertifikatsanmeldung aktiv, werden beim ersten Start ihr Login-Ablauf, die Geräte-Zertifikate und die Routen-Einstellungen entfernt; die Anmeldung läuft wieder über den Standard-Ablauf mit Passwort. Vorabversionen 0.1.4-rc.1 bis rc.12 mit zentraler MFA zuerst auf 0.1.4-rc.18 aktualisieren.
 - Beim Update von einer Version vor 0.2.0-rc.3 wird die Datenbank einmalig auf das neue PostgreSQL-Image überführt.
 
 # 0.2.0-rc.6 – Datenbank-Umzug und Guardian-Status

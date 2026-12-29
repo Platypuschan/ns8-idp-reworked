@@ -14,9 +14,11 @@ enrol there.
 
 ## Updating from earlier versions
 
-Versions before 0.1.4-rc.13 still carry the data of removed features (central
-MFA, certificate sign-in, federated IdPs). Update such instances to
-0.1.4-rc.18 first; 0.2.0 removes the cleanup code. The application-device
+Stable 0.1.x instances update directly to 0.2.0. Certificate sign-in was
+removed: at the first start its login flow, device pins, LDAP mapper and route
+settings are deleted and the realm uses the standard browser login again, so
+those users sign in with their password. Pre-releases 0.1.4-rc.1 to rc.12 that
+used the central MFA must update to 0.1.4-rc.18 first. The application-device
 pages and the account console theme `ns8` are gone: the first start resets
 realms that still use that theme to the stock account console, and
 `register-client` accepts and ignores the old `app_devices_url` attribute.
