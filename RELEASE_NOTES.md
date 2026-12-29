@@ -1,3 +1,11 @@
+# 0.2.0 – Stable
+
+Erste stabile Version der 0.2-Reihe. Das Modul entspricht funktional 0.2.0-rc.6; die Änderungen der Release Candidates stehen darunter.
+
+- Gegenüber 0.1.3 entfallen die Anwendungsgeräte, die zentrale MFA, die Zertifikatsanmeldung, föderierte IdPs und das Konto-Theme `ns8`.
+- **Update:** Instanzen mit einer Version vor 0.1.4-rc.13 (auch 0.1.3) zuerst auf 0.1.4-rc.18 aktualisieren, danach auf 0.2.0; 0.2.0 enthält den Aufräumschritt für die entfallenen Funktionen nicht mehr.
+- Beim Update von einer Version vor 0.2.0-rc.3 wird die Datenbank einmalig auf das neue PostgreSQL-Image überführt.
+
 # 0.2.0-rc.6 – Datenbank-Umzug und Guardian-Status
 
 - **Datenbank-Umzug auf Alpine-PostgreSQL (Update-Hook `75postgres-alpine`) abgesichert:** Vor dem letzten Dump werden Keycloak und Keycloak-Init stillgelegt und am Neustart gehindert, der alte Datenbankserver bleibt für den Dump erhalten. Der Dump wird vor jedem Eingriff als unveränderliches Original gesichert (`state/idp.pg_dump.original*`); eine dauerhafte Phasendatei hält fest, ob das Modul vorher lief. Nach einem Abbruch (auch bei fehlendem oder teilweise angelegtem Datenverzeichnis, auch wiederholt) setzt der nächste Lauf aus dem Original fort; die Marke wird erst nach geprüftem Import gesetzt. Ein vor dem Update gestopptes Modul bleibt auch nach einem Fehlversuch und Wiederholung gestoppt.
